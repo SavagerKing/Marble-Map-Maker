@@ -434,6 +434,7 @@ cv.addEventListener('pointerdown',e=>{
     if(o){group=[];sel=o;drag={mode:'move',dx:o.x-x,dy:o.y-y,start:s};props();return}
     if(sel){sel=null;props()}
   }
+  if(!playing&&e.button===0&&e.pointerType==='mouse'){group=[];props();drag={mode:'box',a:[x,y],b:[x,y],start:s};return}
   drag={mode:'pan',start:s,vx:view.x,vy:view.y};
   // holding still on empty space turns the drag into a selection box
   stopHold();
@@ -448,7 +449,8 @@ cv.addEventListener('pointermove',e=>{
     view.x=(a[0]+b[0])/2-pinch.w[0]*view.z;view.y=(a[1]+b[1])/2-pinch.w[1]*view.z;return}
   if(!drag)return;const [x,y]=world(s);
   if(drag.mode==='pan'){if(Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<6&&holdTimer)return;stopHold()}
-  if(drag.mode==='box'){drag.b=[x,y];return}
+  if(drag.mode==='box'){ // a plain click stays a click: the box only opens once you drag
+    if(drag.start&&Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<6&&!drag.moved)return;drag.moved=true;drag.b=[x,y];return}
   if(drag.mode==='group'){
     if(Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<4&&!drag.moved)return;drag.moved=true;
     const dx=sn(x-drag.x),dy=sn(y-drag.y);for(const [g,gx,gy] of drag.from){g.x=gx+dx;g.y=gy+dy}return}
@@ -478,6 +480,7 @@ function inBox(a,b){
 }
 function up(e){stopHold();if(drag&&drag.mode==='box'){const found=inBox(drag.a,drag.b);if(found.length===1)sel=found[0];else group=found}
   pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;if(!pointers.size){if(drag&&drag.mode!=='pan'){commit();props()}drag=null}}
+cv.addEventListener('contextmenu',e=>e.preventDefault()); // right button is for the camera
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('wheel',e=>{e.preventDefault();const s=screenPos(e),w=world(s);view.z=Math.min(4,Math.max(.15,view.z*Math.exp(-e.deltaY*.0012)));view.x=s[0]-w[0]*view.z;view.y=s[1]-w[1]*view.z},{passive:false});
 
@@ -508,7 +511,7 @@ function props(){
     for(const [t,f] of [['Duplicate',dup],['Delete',del],['Deselect',()=>{group=[];props()}]]){const b=document.createElement('button');b.textContent=t;b.onclick=f;p.append(b)}
     return;
   }
-  if(!sel){p.textContent=playing?'Race running. Drag to pan, scroll or pinch to zoom.':'Hold on empty space, then drag to box-select. Tap a piece to add it. Select it to move (drag), stretch (white dots) or rotate (yellow dot). Drag empty space to pan.';return}
+  if(!sel){p.textContent=playing?'Race running. Drag to pan, scroll or pinch to zoom.':'Mouse: left-drag selects, right-drag moves the camera. Touch: drag moves the camera, hold then drag selects. Tap a piece button to add it.';return}
   const field=(label,key,type,min,max,stp,scale=1)=>{
     const l=document.createElement('label'),i=document.createElement('input');i.type=type;
     if(type!=='color'){i.min=min;i.max=max;i.step=stp}
