@@ -92,6 +92,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 <style>
 #net{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,95vw);max-height:92vh;overflow:auto;z-index:11;background:#191c24;border:1px solid #4aa3ff;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
 #net[hidden],#net [hidden]{display:none}
+#net select{flex:1;min-width:150px;background:#262a35;color:inherit;border:1px solid #383d4b;border-radius:7px;padding:7px}
 #net form{display:flex;gap:6px;flex-wrap:wrap}
 #net input{flex:1;min-width:130px;background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:7px}
 #net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
@@ -104,7 +105,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <form id="upForm" hidden>
     <input id="mapTitle" maxlength="40" placeholder="Name your map" aria-label="Map name" required>
     <input id="nick" maxlength="20" placeholder="Your nickname (public)" aria-label="Your nickname" required>
-    <button>⬆ Upload my current map</button>
+    <select id="upPick" aria-label="Which map to upload"></select>
+    <button>⬆ Upload</button>
   </form>
   <div id="netMsg" role="status"></div>
   <div id="netList"></div>
@@ -650,6 +652,13 @@ function showNet(){
   if(!allowed){listRun++;$('netList').textContent='';netSay(account?'Online is not open to you right now.':'Sign in to see and share maps.')}
   else if(!$('netList').dataset.who||$('netList').dataset.who!==account.uid+role)loadList();
 }
+// the current map, plus every save slot that has something in it
+function fillPick(){
+  const pick=$('upPick'),was=pick.value;pick.textContent='';
+  pick.add(new Option('Current map ('+map.items.length+' pieces)','now'));
+  slots.forEach((v,i)=>{if(v)pick.add(new Option('Save slot '+(i+1)+' ('+v.pieces+' pieces)',String(i)))});
+  if([...pick.options].some(o=>o.value===was))pick.value=was;
+}
 async function loadList(){
   const run=++listRun,box=$('netList'),user=account;box.dataset.who=user.uid+role;box.textContent='';netSay('Loading…');
   try{
@@ -680,21 +689,25 @@ $('online').onclick=()=>{
   if(!canOnline())return;$('admin').hidden=true;$('net').hidden=false;
   try{$('nick').value=$('nick').value||localStorage.getItem(NICKKEY)||''}catch(e){}
   delete $('netList').dataset.who;showNet();
+  fillPick();refreshSlots().then(fillPick);
 };
 $('netClose').onclick=()=>$('net').hidden=true;
 $('netRefresh').onclick=loadList;
 $('netSignIn').onclick=()=>$('signIn').onclick();
 $('upForm').onsubmit=async e=>{
   e.preventDefault();if(uploading||!account)return;
-  const title=$('mapTitle').value.trim(),by=$('nick').value.trim(),data=JSON.stringify(map);
+  const title=$('mapTitle').value.trim(),by=$('nick').value.trim(),from=$('upPick').value;
+  let chosen=map;
+  if(from!=='now')try{chosen=clean(JSON.parse(slots[+from].map))}catch(x){netSay('That save could not be read.');return}
+  const data=JSON.stringify(chosen);
   if(!title||!by){netSay('Add a map name and a nickname.');return}
-  if(!map.items.length){netSay('Your map is empty. Build something first.');return}
+  if(!chosen.items.length){netSay('That map is empty. Pick another one or build something first.');return}
   if(data.length>200000){netSay('That map is too big to upload.');return}
   uploading=true;netSay('Uploading…');
   try{
     const batch=fb.writeBatch(fb.db),now=fb.serverTimestamp();
     batch.set(fb.doc(fb.db,'throttle',account.uid),{at:now});
-    batch.set(fb.doc(fb.collection(fb.db,'maps')),{title,by,badge:role,uid:account.uid,map:data,pieces:map.items.length,at:now});
+    batch.set(fb.doc(fb.collection(fb.db,'maps')),{title,by,badge:role,uid:account.uid,map:data,pieces:chosen.items.length,at:now});
     await batch.commit();
     try{localStorage.setItem(NICKKEY,by)}catch(x){}
     $('mapTitle').value='';await loadList();netSay('Uploaded!');
