@@ -44,13 +44,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #edit:hover{background:#d8bfff}
 #online{position:relative;overflow:hidden;background:#007bff;border-color:#4aa3ff;color:#fff;font-size:20px;font-weight:700;width:200px;height:68px;padding:0 0 22px;border-radius:12px;cursor:not-allowed;opacity:1}
 #online span{position:absolute;inset:0;background:#0008;color:#ff6b6b;font-size:14px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px}
+#online:not(:disabled){cursor:pointer;padding:0}#online:not(:disabled):hover{background:#2b92ff}#online:not(:disabled) span{display:none}
 #ver{position:absolute;right:16px;bottom:12px;color:#aab;font-size:14px}
 </style>
 <div id="home">
   <canvas id="homebg" aria-hidden="true"></canvas>
   <h1>Marble Map Maker</h1>
   <button id="edit">Edit</button>
-  <button id="online" disabled aria-label="Online, work in progress">Online<span>Work in progress</span></button>
+  <button id="online" disabled>Online<span>Work in progress</span></button>
   <button id="starter" hidden>Starter Map</button>
   <button id="scratch" hidden>Scratch</button>
   <button id="keep" hidden>Continue my map</button>
@@ -79,6 +80,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <div id="stats" hidden></div>
   <label id="earlyRow" hidden><input type="checkbox" id="early" style="flex:none"> Early access: experimental features (race speed button)</label>
   <div id="ownerBox" hidden>
+    <label style="display:block;margin-bottom:8px"><input type="checkbox" id="openAll" style="flex:none"> Open Online to everyone (off: only you, admins and testers)</label>
     <form id="addForm"><input id="who" type="email" maxlength="120" placeholder="Their Gmail" aria-label="Their Gmail"><select id="newRole" aria-label="Role"><option value="tester">🧪 Early Tester</option><option value="admin">🛡️ Admin</option></select><button>Add</button></form>
     <div id="testers" style="margin-top:8px"></div>
   </div>
@@ -86,6 +88,28 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <div id="adminMsg" role="status"></div>
   <button id="signOut" hidden>Sign out</button>
   <button id="adminClose">Close</button>
+</div>
+<style>
+#net{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,95vw);max-height:92vh;overflow:auto;z-index:11;background:#191c24;border:1px solid #4aa3ff;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+#net[hidden],#net [hidden]{display:none}
+#net form{display:flex;gap:6px;flex-wrap:wrap}
+#net input{flex:1;min-width:130px;background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:7px}
+#net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
+#net .row span{flex:1;min-width:150px;overflow-wrap:anywhere}
+#net .row small{display:block;color:#9aa3b5}
+</style>
+<div id="net" hidden>
+  <b>Online maps</b>
+  <button id="netSignIn" hidden>Sign in with Google</button>
+  <form id="upForm" hidden>
+    <input id="mapTitle" maxlength="40" placeholder="Name your map" aria-label="Map name" required>
+    <input id="nick" maxlength="20" placeholder="Your nickname (public)" aria-label="Your nickname" required>
+    <button>⬆ Upload my current map</button>
+  </form>
+  <div id="netMsg" role="status"></div>
+  <div id="netList"></div>
+  <button id="netRefresh" hidden>↻ Refresh</button>
+  <button id="netClose">Close</button>
 </div>
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
@@ -510,7 +534,7 @@ function menu(choosing){
   $('keep').hidden=!(choosing&&own);
 }
 function openEditor(){$('home').hidden=true;fit()}
-$('edit').onclick=()=>{$('admin').hidden=true;menu(true)};
+$('edit').onclick=()=>{$('admin').hidden=$('net').hidden=true;menu(true)};
 $('back').onclick=()=>menu(false);
 $('keep').onclick=openEditor;
 $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
@@ -530,7 +554,7 @@ $('clear').onclick=()=>replaceMap({bg:map.bg,items:[]});
    Who may read or change roles is decided by the database rules (firestore.rules), not by this page. */
 const EARLYKEY=KEY+'.early', SDK='https://www.gstatic.com/firebasejs/13.5.1/';
 const BADGE={owner:'👑 Owner',admin:'🛡️ Admin',tester:'🧪 Early Tester',normal:'🚫 Normal User'};
-let role='normal',early=false,fb=null,account=null,people=[],unsubscribe=[],working=false;
+let onlineOpen=false,role='normal',early=false,fb=null,account=null,people=[],unsubscribe=[],working=false;
 const say=t=>$('adminMsg').textContent=t;
 try{early=localStorage.getItem(EARLYKEY)==='1'}catch(e){}
 function applyEarly(){
@@ -539,7 +563,7 @@ function applyEarly(){
 }
 function setRole(next){
   role=next;$('badge').textContent=$('roleTag').textContent=BADGE[role];$('badge').hidden=$('roleTag').hidden=role==='normal';
-  applyEarly();showPanel();
+  applyEarly();showPanel();updateOnline();
 }
 function showPanel(){
   const owner=role==='owner',any=role!=='normal';
@@ -593,21 +617,94 @@ const ready=(async()=>{
     const app=A.initializeApp(window.FIREBASE_CONFIG);
     fb={...F,...U,db:F.getFirestore(app),auth:U.getAuth(app)};
     fb.onAuthStateChanged(fb.auth,signedIn);
+    fb.onSnapshot(fb.doc(fb.db,'settings','online'),d=>{onlineOpen=!!(d.exists()&&d.data().open===true);updateOnline()},()=>{onlineOpen=false;updateOnline()});
   }catch(e){fb=null}
 })();
 async function openAdmin(){
   $('admin').hidden=false;showPanel();say('Loading…');await ready;showPanel();
   say(fb?'':window.FIREBASE_CONFIG?'Could not reach Firebase. Check your connection and config.':'Not set up yet: add your Firebase config to firebase-config.js.');
 }
-$('adminBtn').onclick=openAdmin;
+$('adminBtn').onclick=()=>{$('net').hidden=true;openAdmin()};
 $('adminClose').onclick=()=>$('admin').hidden=true;
-$('signIn').onclick=()=>{say('');fb.signInWithPopup(fb.auth,new fb.GoogleAuthProvider()).catch(()=>say('Sign-in did not finish. Allow pop-ups and try again.'))};
+$('signIn').onclick=()=>{say('');netSay('');fb.signInWithPopup(fb.auth,new fb.GoogleAuthProvider()).catch(()=>{say('Sign-in did not finish. Allow pop-ups and try again.');netSay('Sign-in did not finish. Allow pop-ups and try again.')})};
 $('signOut').onclick=()=>fb.signOut(fb.auth);
 $('addForm').onsubmit=async e=>{e.preventDefault();const email=$('who').value.trim().toLowerCase(),r=$('newRole').value;
   if(!/^[^\s\/@]+@[^\s\/@]+\.[^\s\/@]+$/.test(email)){say('Type their full Gmail address.');return}
   if(await change(()=>fb.setDoc(fb.doc(fb.db,'roles',email),{role:r}),'Added. They can now sign in with that Gmail.'))$('who').value=''};
 $('early').onchange=()=>{early=$('early').checked;try{localStorage.setItem(EARLYKEY,early?'1':'0')}catch(e){}applyEarly()};
 $('speed').onclick=()=>{const all=[1,2,4,.25];raceSpeed=all[(all.indexOf(raceSpeed)+1)%all.length];$('speed').textContent='⏩ Speed '+raceSpeed+'×'};
+
+/* ---------- online: shared maps ----------
+   firestore.rules decides who may read, upload and delete; this page only shows the result. */
+const NICKKEY=KEY+'.nick';
+const netSay=t=>$('netMsg').textContent=t;
+let uploading=false,listRun=0;
+const canOnline=()=>!!fb&&(onlineOpen||role!=='normal');
+function updateOnline(){
+  $('openAll').checked=onlineOpen;$('online').disabled=!canOnline();
+  if(!$('net').hidden)showNet();
+}
+function showNet(){
+  const allowed=canOnline()&&!!account;
+  $('netSignIn').hidden=!!account||!fb;$('upForm').hidden=$('netRefresh').hidden=!allowed;
+  if(!allowed){listRun++;$('netList').textContent='';netSay(account?'Online is not open to you right now.':'Sign in to see and share maps.')}
+  else if(!$('netList').dataset.who||$('netList').dataset.who!==account.uid+role)loadList();
+}
+async function loadList(){
+  const run=++listRun,box=$('netList'),user=account;box.dataset.who=user.uid+role;box.textContent='';netSay('Loading…');
+  try{
+    const q=await fb.getDocs(fb.query(fb.collection(fb.db,'maps'),fb.orderBy('at','desc'),fb.limit(30)));
+    if(run!==listRun)return;
+    netSay(q.docs.length?'':'No maps yet. Upload the first one!');
+    for(const d of q.docs)box.append(mapRow(d.id,d.data()));
+  }catch(e){if(run===listRun){delete box.dataset.who;netSay('Could not load maps. Check your Firebase rules.')}}
+}
+function mapRow(id,m){
+  const row=document.createElement('div'),info=document.createElement('span'),small=document.createElement('small');row.className='row';
+  info.textContent=String(m.title);
+  small.textContent='by '+m.by+(m.badge!=='normal'&&BADGE[m.badge]?' '+BADGE[m.badge]:'')+' · '+m.pieces+' pieces';info.append(small);row.append(info);
+  const btn=(text,f)=>{const b=document.createElement('button');b.textContent=text;b.onclick=f;row.append(b)};
+  const open=race=>{
+    let loaded;try{loaded=clean(JSON.parse(m.map))}catch(e){netSay('That map is broken and could not be opened.');return}
+    $('net').hidden=true;$('home').hidden=true;replaceMap(loaded);if(race)startRace();
+  };
+  btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));
+  if(role==='owner'||m.uid===account.uid){
+    let sure=false;
+    btn('Delete',async e=>{if(!sure){sure=true;e.target.textContent='Really delete?';return}
+      try{await fb.deleteDoc(fb.doc(fb.db,'maps',id));row.remove();netSay('Deleted.')}catch(x){netSay('Could not delete that map.')}});
+  }
+  return row;
+}
+$('online').onclick=()=>{
+  if(!canOnline())return;$('admin').hidden=true;$('net').hidden=false;
+  try{$('nick').value=$('nick').value||localStorage.getItem(NICKKEY)||''}catch(e){}
+  delete $('netList').dataset.who;showNet();
+};
+$('netClose').onclick=()=>$('net').hidden=true;
+$('netRefresh').onclick=loadList;
+$('netSignIn').onclick=()=>$('signIn').onclick();
+$('upForm').onsubmit=async e=>{
+  e.preventDefault();if(uploading||!account)return;
+  const title=$('mapTitle').value.trim(),by=$('nick').value.trim(),data=JSON.stringify(map);
+  if(!title||!by){netSay('Add a map name and a nickname.');return}
+  if(!map.items.length){netSay('Your map is empty. Build something first.');return}
+  if(data.length>200000){netSay('That map is too big to upload.');return}
+  uploading=true;netSay('Uploading…');
+  try{
+    const batch=fb.writeBatch(fb.db),now=fb.serverTimestamp();
+    batch.set(fb.doc(fb.db,'throttle',account.uid),{at:now});
+    batch.set(fb.doc(fb.collection(fb.db,'maps')),{title,by,badge:role,uid:account.uid,map:data,pieces:map.items.length,at:now});
+    await batch.commit();
+    try{localStorage.setItem(NICKKEY,by)}catch(x){}
+    $('mapTitle').value='';await loadList();netSay('Uploaded!');
+  }catch(x){netSay('Upload did not work. Wait 30 seconds between uploads, and check your Firebase rules.')}
+  uploading=false;
+};
+$('openAll').onchange=async()=>{
+  const open=$('openAll').checked;
+  if(!await change(()=>fb.setDoc(fb.doc(fb.db,'settings','online'),{open}),open?'Online is open to everyone.':'Online is for testers only.'))$('openAll').checked=onlineOpen;
+};
 
 /* ---------- 5 save slots: in your account when possible, and in this browser ---------- */
 const SLOTS=5, SLOTKEY=KEY+'.slot';
