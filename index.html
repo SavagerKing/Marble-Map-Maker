@@ -113,6 +113,17 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <button id="netRefresh" hidden>↻ Refresh</button>
   <button id="netClose">Close</button>
 </div>
+<style>
+#sure{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
+#sure[hidden]{display:none}
+#sure div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
+#sure b{font-size:26px}
+#sure button{background:#8f1212;border-color:#fff;color:#fff;font-weight:700;padding:11px}
+#sure button:hover{background:#a81818}
+</style>
+<div id="sure" hidden role="alertdialog" aria-label="Are you sure?">
+  <div><b>Are you sure?</b><span>This removes every piece. Press the button 3 times.</span><button id="clearYes">Yes, clear it</button><button id="clearNo">Cancel</button></div>
+</div>
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
   <button id="play">▶ Play</button>
@@ -370,6 +381,12 @@ function draw(){
     }
   }
   for(const m of marbles){ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
+  if(!playing){
+    ctx.strokeStyle='#ffd400';ctx.lineWidth=1.5/view.z;ctx.setLineDash([5/view.z,4/view.z]);
+    for(const o of group){const hw=o.w/2+o.thick/2,hh=o.h/2+o.thick/2;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.strokeRect(-hw,-hh,hw*2,hh*2);ctx.restore()}
+    if(drag&&drag.mode==='box'){const [ax,ay]=drag.a,[bx,by]=drag.b;ctx.fillStyle='#4aa3ff33';ctx.strokeStyle='#4aa3ff';ctx.fillRect(ax,ay,bx-ax,by-ay);ctx.strokeRect(ax,ay,bx-ax,by-ay)}
+    ctx.setLineDash([]);
+  }
   if(sel&&!playing){
     const h=handles(sel),z=view.z;
     ctx.strokeStyle='#fff';ctx.lineWidth=1/z;ctx.setLineDash([5/z,4/z]);ctx.beginPath();
@@ -389,6 +406,8 @@ function loop(t){
 
 /* ---------- mouse / touch ---------- */
 const pointers=new Map();let drag=null,pinch=null;
+let group=[],holdTimer=null; // pieces picked with the selection box
+const stopHold=()=>{clearTimeout(holdTimer);holdTimer=null};
 const screenPos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 const world=([x,y])=>[(x-view.x)/view.z,(y-view.y)/view.z];
 const sn=v=>snap?Math.round(v/GRID)*GRID:v;
@@ -405,22 +424,34 @@ function hit(x,y){
 }
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);const s=screenPos(e);pointers.set(e.pointerId,s);
-  if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:view.z,w:world([(a[0]+b[0])/2,(a[1]+b[1])/2])};drag=null;return}
+  if(pointers.size===2){stopHold();const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:view.z,w:world([(a[0]+b[0])/2,(a[1]+b[1])/2])};drag=null;return}
   const [x,y]=world(s);
   if(!playing&&e.button===0){
     if(sel){const h=handles(sel).find(k=>Math.hypot(k.p[0]-x,k.p[1]-y)<(e.pointerType==='touch'?20:10)/view.z);
       if(h){drag={mode:h.rotate?'rot':'size',h,o:clone(sel)};return}}
     const o=hit(x,y);
-    if(o){sel=o;drag={mode:'move',dx:o.x-x,dy:o.y-y,start:s};props();return}
+    if(o&&group.includes(o)){drag={mode:'group',x,y,start:s,from:group.map(g=>[g,g.x,g.y])};return}
+    if(o){group=[];sel=o;drag={mode:'move',dx:o.x-x,dy:o.y-y,start:s};props();return}
     if(sel){sel=null;props()}
   }
   drag={mode:'pan',start:s,vx:view.x,vy:view.y};
+  // holding still on empty space turns the drag into a selection box
+  stopHold();
+  if(!playing&&e.button===0)holdTimer=setTimeout(()=>{
+    if(!drag||drag.mode!=='pan')return;
+    drag={mode:'box',a:[x,y],b:[x,y]};group=[];sel=null;props();navigator.vibrate?.(20);
+  },350);
 });
 cv.addEventListener('pointermove',e=>{
   if(!pointers.has(e.pointerId))return;const s=screenPos(e);pointers.set(e.pointerId,s);
   if(pinch&&pointers.size===2){const [a,b]=[...pointers.values()];view.z=Math.min(4,Math.max(.15,pinch.z*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d));
     view.x=(a[0]+b[0])/2-pinch.w[0]*view.z;view.y=(a[1]+b[1])/2-pinch.w[1]*view.z;return}
   if(!drag)return;const [x,y]=world(s);
+  if(drag.mode==='pan'){if(Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<6&&holdTimer)return;stopHold()}
+  if(drag.mode==='box'){drag.b=[x,y];return}
+  if(drag.mode==='group'){
+    if(Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<4&&!drag.moved)return;drag.moved=true;
+    const dx=sn(x-drag.x),dy=sn(y-drag.y);for(const [g,gx,gy] of drag.from){g.x=gx+dx;g.y=gy+dy}return}
   if(drag.mode==='pan'){view.x=drag.vx+s[0]-drag.start[0];view.y=drag.vy+s[1]-drag.start[1];return}
   if(drag.mode==='move'){if(Math.hypot(s[0]-drag.start[0],s[1]-drag.start[1])<4&&!drag.moved)return;drag.moved=true;sel.x=sn(x+drag.dx);sel.y=sn(y+drag.dy)}
   if(drag.mode==='rot'){let a=Math.atan2(y-sel.y,x-sel.x)+Math.PI/2;const q=Math.PI/12;if(snap||e.shiftKey)a=Math.round(a/q)*q;sel.rot=a}
@@ -439,7 +470,14 @@ cv.addEventListener('pointermove',e=>{
     sel.w=w;sel.h=h;sel.x=o.x+cx*c-cy*sv;sel.y=o.y+cx*sv+cy*c;
   }
 });
-function up(e){pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;if(!pointers.size){if(drag&&drag.mode!=='pan'){commit();props()}drag=null}}
+// pieces whose area touches the box
+function inBox(a,b){
+  const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);
+  return map.items.filter(o=>{const c=Math.abs(Math.cos(o.rot)),n=Math.abs(Math.sin(o.rot)),hw=(o.w*c+o.h*n)/2,hh=(o.w*n+o.h*c)/2;
+    return o.x+hw>=x0&&o.x-hw<=x1&&o.y+hh>=y0&&o.y-hh<=y1});
+}
+function up(e){stopHold();if(drag&&drag.mode==='box'){const found=inBox(drag.a,drag.b);if(found.length===1)sel=found[0];else group=found}
+  pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;if(!pointers.size){if(drag&&drag.mode!=='pan'){commit();props()}drag=null}}
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('wheel',e=>{e.preventDefault();const s=screenPos(e),w=world(s);view.z=Math.min(4,Math.max(.15,view.z*Math.exp(-e.deltaY*.0012)));view.x=s[0]-w[0]*view.z;view.y=s[1]-w[1]*view.z},{passive:false});
 
@@ -449,8 +487,12 @@ for(const [type,d] of Object.entries(TYPES)){
   b.onclick=()=>{if(playing)stopRace();const [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);sel=make(type,sn(x),sn(y));map.items.push(sel);commit();props()};
   $('pieces').append(b);
 }
-function dup(){if(!sel)return;sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props()}
-function del(){if(!sel)return;map.items.splice(map.items.indexOf(sel),1);sel=null;commit();props()}
+function dup(){
+  if(group.length){group=group.map(o=>Object.assign(clone(o),{x:o.x+30,y:o.y+30}));map.items.push(...group);commit();props();return}
+  if(!sel)return;sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props()}
+function del(){
+  if(group.length){map.items=map.items.filter(o=>!group.includes(o));group=[];commit();props();return}
+  if(!sel)return;map.items.splice(map.items.indexOf(sel),1);sel=null;commit();props()}
 // after changing the sweep, reshape the box so the curve is a true circle arc again
 function roundOff(o){
   const a=o.arc*Math.PI/180,nw=a>=Math.PI?2:2*Math.sin(a/2),R=o.w/nw;
@@ -459,7 +501,14 @@ function roundOff(o){
 }
 function props(){
   const p=$('props');p.textContent='';
-  if(!sel){p.textContent=playing?'Race running. Drag to pan, scroll or pinch to zoom.':'Tap a piece to add it. Select it to move (drag), stretch (white dots) or rotate (yellow dot). Drag empty space to pan.';return}
+  group=sel?[]:group.filter(o=>map.items.includes(o));
+  if(group.length&&!playing){
+    const n=document.createElement('b');n.textContent=group.length+' selected';
+    const l=document.createElement('label'),c=document.createElement('input');c.type='color';c.value=group[0].color;c.oninput=()=>group.forEach(o=>o.color=c.value);c.onchange=commit;l.append('Color',c);p.append(n,l);
+    for(const [t,f] of [['Duplicate',dup],['Delete',del],['Deselect',()=>{group=[];props()}]]){const b=document.createElement('button');b.textContent=t;b.onclick=f;p.append(b)}
+    return;
+  }
+  if(!sel){p.textContent=playing?'Race running. Drag to pan, scroll or pinch to zoom.':'Hold on empty space, then drag to box-select. Tap a piece to add it. Select it to move (drag), stretch (white dots) or rotate (yellow dot). Drag empty space to pan.';return}
   const field=(label,key,type,min,max,stp,scale=1)=>{
     const l=document.createElement('label'),i=document.createElement('input');i.type=type;
     if(type!=='color'){i.min=min;i.max=max;i.step=stp}
@@ -551,7 +600,11 @@ $('bg').oninput=e=>{map.bg=e.target.value};$('bg').onchange=commit;
 $('paint').oninput=e=>{if(sel){sel.color=e.target.value;props()}};$('paint').onchange=commit;
 $('paintAll').onclick=()=>{map.items.forEach(o=>o.color=$('paint').value);commit();props()};
 $('demo').onclick=()=>replaceMap(demoMap());
-$('clear').onclick=()=>replaceMap({bg:map.bg,items:[]});
+let clearLeft=3;
+const clearText=()=>{$('clearYes').textContent='Yes, clear it ('+clearLeft+' more)'};
+$('clear').onclick=()=>{clearLeft=3;clearText();$('sure').hidden=false};
+$('clearNo').onclick=()=>$('sure').hidden=true;
+$('clearYes').onclick=()=>{if(--clearLeft>0){clearText();return}$('sure').hidden=true;replaceMap({bg:map.bg,items:[]})};
 /* ---------- roles: owner, admin, early tester, normal (Firebase) ----------
    Who may read or change roles is decided by the database rules (firestore.rules), not by this page. */
 const EARLYKEY=KEY+'.early', SDK='https://www.gstatic.com/firebasejs/13.5.1/';
@@ -774,15 +827,15 @@ $('close').onclick=()=>$('code').style.display='none';
 $('copy').onclick=()=>{$('txt').select();navigator.clipboard.writeText($('txt').value).then(()=>$('msg').textContent='Copied',()=>$('msg').textContent='Press Ctrl/Cmd+C to copy')};
 $('load').onclick=()=>{try{replaceMap(clean(JSON.parse($('txt').value)));$('code').style.display='none'}catch(e){$('msg').textContent='That is not a map. Paste the whole saved text.'}};
 addEventListener('keydown',e=>{
-  if(!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+  if(!$('sure').hidden||!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?$('redo').click():$('undo').click();return}
   if((e.ctrlKey||e.metaKey)&&k==='d'){e.preventDefault();if(!playing)dup();return}
   if(k===' '){e.preventDefault();$('play').click();return}
-  if(!sel||playing)return;
-  if(k==='delete'||k==='backspace'){e.preventDefault();del()}
+  if((!sel&&!group.length)||playing)return;
+  if(k==='delete'||k==='backspace'){e.preventDefault();del();return}
   const st=e.shiftKey?GRID:2,mv={arrowleft:[-st,0],arrowright:[st,0],arrowup:[0,-st],arrowdown:[0,st]}[k];
-  if(mv){e.preventDefault();sel.x+=mv[0];sel.y+=mv[1];commit()}
+  if(mv){e.preventDefault();for(const o of group.length?group:[sel]){o.x+=mv[0];o.y+=mv[1]}commit()}
 });
 
 let saved=null;try{const s=localStorage.getItem(KEY);if(s)saved=clean(JSON.parse(s))}catch(e){}
