@@ -337,7 +337,11 @@ const TYPES={
   spikes:   {name:'✹ Spike wheel', w:90,h:90,speed:1.5,arms:8},
   pegs:     {name:'⁙ Peg field',   w:200,h:120,cols:6,rows:4},
   start:    {name:'⚑ Marble spawn',       w:120,h:90,count:12},
-  finish:   {name:'🏁 Finish',     w:160,h:40},
+  finish:   {name:'🏁 Finish',     w:160,h:40,laps:1},
+  gate:     {name:'┃ Start gate',   w:140,h:14,delay:3,color:'#ffd400'},
+  trap:     {name:'⌄ Trap door',    w:120,h:14,rate:1.5,color:'#c58b4e'},
+  lava:     {name:'♨ Lava',         w:160,h:40,color:'#ff4a1c'},
+  home:     {name:'↺ Back to start',w:120,h:50,color:'#3be08f'},
   belt:     {name:'⇄ Conveyor belt',w:280,h:34,rate:1.5},
   pump:     {name:'⇕ Piston pump', w:80,h:100,rate:1.6,offset:0},
   pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30},
@@ -362,7 +366,7 @@ const TYPES={
   portal:   {name:'◉ Portal in',   w:60,h:60},
   exit:     {name:'◎ Portal out',  w:60,h:60}
 };
-const ZONES=['boost','fan','magnet','moon','mud','portal','exit'], MOVING=['spinner','spikes','pump','slider','pendulum'];
+const ZONES=['lava','home','boost','fan','magnet','moon','mud','portal','exit'], MOVING=['spinner','spikes','pump','slider','pendulum'];
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
 // how far the crank and flywheel reach below a pump's box
 const pumpBase=o=>30+o.h*.975+22;
@@ -421,7 +425,10 @@ function geom(o,back=0){
     case'wave': {const q=[];for(let i=0;i<=48;i++)q.push([-hw+w*i/48,Math.sin(i/48*TAU*2)*hh]);lines=[q];break}
     case'stairs': {const q=[[-hw,-hh]];for(let i=1;i<=5;i++)q.push([-hw+w*i/5,-hh+h*(i-1)/5],[-hw+w*i/5,-hh+h*i/5]);lines=[q];break}
     case'spiral': {const q=[];for(let i=0;i<=90;i++){const u=i/90,t=u*TAU*2-Math.PI/2,k=1-u*.75;q.push([Math.cos(t)*hw*k,Math.sin(t)*hh*k])}lines=[q];break}
-    case'pad': lines=[[[-hw,0],[hw,0]]];break;
+    case'pad': case'gate': lines=[[[-hw,0],[hw,0]]];break;
+    case'trap': { // closed for half of each turn, then the two flaps drop
+      const open=Math.sin((phase.get(o)||0)-back*o.rate)<0;
+      lines=open?[[[-hw,0],[-hw+8,Math.min(hw,60)]],[[hw,0],[hw-8,Math.min(hw,60)]]]:[[[-hw,0],[0,0]],[[0,0],[hw,0]]];break}
     case'slider': {const len=Math.min(w*.4,120),x=Math.sin((phase.get(o)||0)-back*o.rate)*(hw-len/2);lines=[[[x-len/2,0],[x+len/2,0]]];break}
     case'pendulum': {const t=Math.sin((phase.get(o)||0)-back*o.rate)*1.1,x=Math.sin(t)*Math.min(hw,h*.9),y=-hh+Math.cos(t)*h*.85;
       lines=[[[0,-hh],[x,y]],arcPts(14,14,0,TAU,14).map(([px,py])=>[px+x,py+y])];break}
@@ -441,7 +448,8 @@ let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
 let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own map while you watch an online race
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
-  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
+  if(d.color)o.color=d.color;
+  for(const k of ['laps','delay','arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
 function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
@@ -457,9 +465,9 @@ function clean(data){
   let starts=0,total=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={power:[0,5],rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
+    const lim={laps:[1,20],delay:[0,30],power:[0,5],rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
-    for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
+    for(const k of ['arms','cols','rows','count','laps'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
     if('speed'in o){ // older maps used a negative speed or a flip to reverse
       const rev=(i.dir===-1)!==(+i.speed<0)!==(o.fx!==o.fy);o.dir=rev?-1:1;o.speed=Math.min(20,Math.abs(+i.speed)>=0?Math.abs(+i.speed):o.speed);o.fx=o.fy=false;o.w=o.h=Math.max(o.w,o.h)}
@@ -578,12 +586,12 @@ function exitRaceOnly(){
 function colliders(dt){
   const segs=[],dots=[];
   for(const o of map.items){
-    if(o.type==='finish'||o.type==='pipe'||ZONES.includes(o.type))continue;
+    if(o.type==='finish'||o.type==='pipe'||ZONES.includes(o.type)||(o.type==='gate'&&playing&&time>=o.delay))continue;
     const g=geom(o),moving=MOVING.includes(o.type),prev=moving?geom(o,dt):g;
     const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump';
     g.lines.forEach((l,i)=>{const w=l.map(p=>toWorld(o,p)),q=moving?prev.lines[i].map(p=>toWorld(o,p)):w;
       for(let j=1;j<w.length;j++){const a=w[j-1],b=w[j],r=o.thick/2;
-        segs.push({a,b,r,belt,e:o.type==='pad'?.6+o.power*.25:.4,soft:soft&&i===2,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
+        segs.push({a,b,r,belt,e:o.type==='pad'?.6+o.power*.25:.4,soft:(soft&&i===2)||o.type==='trap',fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
           x0:Math.min(a[0],b[0])-r-R,x1:Math.max(a[0],b[0])+r+R,y0:Math.min(a[1],b[1])-r-R,y1:Math.max(a[1],b[1])+r+R})}});
     for(const d of g.dots){const [x,y]=toWorld(o,d);dots.push([x,y,d[2]])}
   }
@@ -639,11 +647,15 @@ function step(dt){
       else if(z.type==='fan'){const d=z.fy?-1:1,k=(700+z.power*350)*dt*d;m.vx+=sn_*k;m.vy-=cs*k}
       else if(z.type==='magnet'){const dx=z.x-m.x,dy=z.y-m.y,l=Math.hypot(dx,dy)||1,k=z.power*600*dt;m.vx+=dx/l*k;m.vy+=dy/l*k}
       else if(z.type==='moon')gravity=180;
+      else if(z.type==='lava'){explode(m);break}
+      else if(z.type==='home'){const starts=map.items.filter(o=>o.type==='start');
+        if(starts.length){const st=starts[mi%starts.length];[m.x,m.y]=toWorld(st,[((mi%7)-3)*Math.min(15,st.w/8),-st.h/2]);m.vx=m.vy=0;delete m.lx;break}}
       else if(z.type==='mud'){const k=Math.max(0,1-z.power*2*dt);m.vx*=k;m.vy*=k}
       else if(z.type==='portal'&&exits.length&&!(m.cool>time)&&Math.hypot(lx,ly)<z.w/2){
         const out=exits.find(x=>x.color===z.color)||exits[0],turn=out.rot-z.rot,a=Math.cos(turn),b=Math.sin(turn),vx=m.vx;
         m.x=out.x;m.y=out.y;m.vx=vx*a-m.vy*b;m.vy=vx*b+m.vy*a;m.cool=time+.4;delete m.lx}
     }
+    if(m.dead)continue;
     m.vy+=gravity*dt;m.vx*=.9995;
     const sp=Math.hypot(m.vx,m.vy);if(sp>TOPSPEED){m.vx*=TOPSPEED/sp;m.vy*=TOPSPEED/sp}
     m.x+=m.vx*dt;m.y+=m.vy*dt;
@@ -672,7 +684,11 @@ function step(dt){
     }
     for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
     m.lx=m.x;m.ly=m.y;
-    if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
+    if(!m.done){
+      const f=finishes.find(f=>{const [x,y]=toLocal(f,m.x,m.y);return Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2});
+      if(f&&!m.inside){m.laps=(m.laps||0)+1;if(m.laps>=f.laps){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board()}}
+      m.inside=!!f;
+    }
     // nudge marbles that get stuck balancing on something
     if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
@@ -724,6 +740,8 @@ function drawMachine(g,o){
       if(o.type==='boost')for(let x=-hw+14+(t*60*o.power)%28;x<hw-8;x+=28)chev(x,0,1,0);
       else if(o.type==='fan'){for(let y=hh-14-(t*50*o.power)%36;y>-hh+8;y-=36)chev(0,y,0,-1);g.fillRect(-hw,hh-8,o.w,8)}
       else if(o.type==='magnet'){for(let i=0;i<3;i++){circle(0,0,rad*(1-((t*.6+i/3)%1)));g.stroke()}circle(0,0,9);g.fill()}
+      else if(o.type==='lava'){g.globalAlpha=a*.75;g.fillRect(-hw,-hh*.4,o.w,hh*1.4);g.fillStyle='#ffd400';for(let i=0;i<9;i++){const u=(t*.7+i*.37)%1;circle(((i*61)%97/97-.5)*o.w*.9,hh-u*o.h*.9,2+(1-u)*5);g.fill()}}
+      else if(o.type==='home'){g.globalAlpha=a;g.lineWidth=4;g.beginPath();g.arc(0,0,rad*.55,-t*3,-t*3+4.8);g.stroke();chev(Math.cos(-t*3+4.8)*rad*.55,Math.sin(-t*3+4.8)*rad*.55,-Math.sin(-t*3+4.8),Math.cos(-t*3+4.8))}
       else if(o.type==='moon')for(let i=0;i<14;i++){circle(((i*73)%97/97-.5)*o.w*.9,(((i*41)%89/89-t*.05*(1+i%3))%1+1)%1*o.h*.9-hh*.9,1.5+i%3);g.fill()}
       else for(let i=0;i<10;i++){circle(((i*67)%97/97-.5)*o.w*.85,((i*31)%89/89-.5)*o.h*.7,4+(i%4)*2+Math.sin(t*2+i));g.fill()}
     }
@@ -810,6 +828,7 @@ function draw(){
   for(const o of map.items){
     ctx.strokeStyle=ctx.fillStyle=o.color;ctx.lineWidth=o.thick;
     const g=geom(o);
+    if(o.type==='gate'&&playing&&time>=o.delay)continue;
     if(MACHINES.includes(o.type)){drawMachine(ctx,o);continue}
     if(o.type==='finish'){
       ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.beginPath();ctx.rect(-o.w/2,-o.h/2,o.w,o.h);ctx.clip();
@@ -865,7 +884,7 @@ const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 function hit(x,y){
   for(let i=map.items.length-1;i>=0;i--){const o=map.items[i],[lx,ly]=toLocal(o,x,y),p=Math.max(o.thick/2,8/view.z);
     if(Math.abs(lx)<=o.w/2+p&&Math.abs(ly)<=o.h/2+p){
-      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','pad'].includes(o.type)){
+      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','pad','gate','trap'].includes(o.type)){
         // thin shapes: pick by distance to the drawn line, so pieces nested inside stay clickable
         const near=geom(o).lines.some(l=>l.some((b,j)=>{if(!j)return false;const a=toWorld(o,l[j-1]),c=toWorld(o,b),dx=c[0]-a[0],dy=c[1]-a[1],
           t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)<o.thick/2+14/view.z}));
@@ -951,7 +970,7 @@ const GROUPS=[
   ['🔷 Shapes',['triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral']],
   ['⚙️ Machines',['belt','pump','pipe','slider','pendulum','pad']],
   ['✨ Magic',['portal','exit','boost','fan','magnet','moon','mud']],
-  ['🏁 Race',['start','finish']]
+  ['🏁 Race',['start','gate','finish','trap','lava','home']]
 ];
 const pickMenu=$('pickMenu');
 let openGroup=null;
@@ -959,7 +978,7 @@ function closeMenu(){pickMenu.hidden=true;openGroup?.classList.remove('open');op
 // a little picture of the piece, drawn with the same code as the real one
 function thumb(type){
   const c=document.createElement('canvas'),g=c.getContext('2d');c.width=112;c.height=80;
-  const o=make(type,0,0,{color:'#4aa3ff'}),extra=type==='pump'?pumpBase(o)+40:type==='pipe'?20:16;
+  const o=make(type,0,0,{color:TYPES[type].color||'#4aa3ff'}),extra=type==='pump'?pumpBase(o)+40:type==='pipe'?20:16;
   if(type==='pipe')o.rate=0;
   const z=Math.min(104/(o.w+26),74/(o.h+extra),.7);
   g.translate(56,40-(type==='pump'?(pumpBase(o)-34)/2*z:0));g.scale(z,z);g.lineCap=g.lineJoin='round';
@@ -1064,6 +1083,8 @@ function props(){
   if('speed'in sel)field('Spin speed','speed','range',0,20,.5);
   if('rate'in sel)field({belt:'Belt speed',pump:'Pump speed',pipe:'Tube speed'}[sel.type]||'Speed','rate','range',0,4,.1);
   if('power'in sel)field('Strength','power','range',0,5,.5);
+  if('delay'in sel)field('Opens after (s)','delay','number',0,30,.5);
+  if('laps'in sel)field('Laps','laps','number',1,20,1);
   if('offset'in sel)field('Timing°','offset','range',0,360,15);
   if('drop'in sel)field('Exit drop %','drop','range',0,100,5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
@@ -1677,7 +1698,7 @@ function raceStep(){
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
   if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
-  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0,m.cool||0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0,m.cool||0,m.laps||0,m.inside?1:0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
   room.acc+=dt;
@@ -1689,7 +1710,7 @@ function follow(){
   if(list.length!==marbles.length)return;
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
-  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10];m.cool=v[11]||0});
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10];m.cool=v[11]||0;m.laps=v[12]||0;m.inside=!!v[13]});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
   phase=new WeakMap();advance(time);
   while(room.tick<now)raceStep(); // catch back up
