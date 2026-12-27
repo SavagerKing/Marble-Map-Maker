@@ -154,15 +154,18 @@ body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn),body.cracin
 </div>
 <style>
 #leaveAsk{z-index:13!important}
-#sure,#leaveAsk{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
-#sure[hidden],#leaveAsk[hidden]{display:none}
-#sure div,#leaveAsk div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
-#sure b,#leaveAsk b{font-size:26px}
-#sure button,#leaveAsk button{background:#8f1212;border-color:#fff;color:#fff;font-weight:700;padding:11px}
-#sure button:hover,#leaveAsk button:hover{background:#a81818}
+#sure,#leaveAsk,#delAsk{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
+#sure[hidden],#leaveAsk[hidden],#delAsk[hidden]{display:none}
+#sure div,#leaveAsk div,#delAsk div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
+#sure b,#leaveAsk b,#delAsk b{font-size:26px}
+#sure button,#leaveAsk button,#delAsk button{background:#8f1212;border-color:#fff;color:#fff;font-weight:700;padding:11px}
+#sure button:hover,#leaveAsk button:hover,#delAsk button:hover{background:#a81818}
 </style>
 <div id="leaveAsk" hidden role="alertdialog" aria-label="Leave the race?">
   <div><b>Leave the race?</b><span>You will go back to the home screen.</span><button id="leaveYes">Yes, leave</button><button id="leaveNo">Stay</button></div>
+</div>
+<div id="delAsk" hidden role="alertdialog" aria-label="Delete this save?">
+  <div><b id="delTitle">Delete this save?</b><span>This can't be undone. Press the button 4 times.</span><button id="delYes"></button><button id="delNo">Cancel</button></div>
 </div>
 <div id="sure" hidden role="alertdialog" aria-label="Are you sure?">
   <div><b>Are you sure?</b><span>This removes every piece. Press the button 3 times.</span><button id="clearYes">Yes, clear it</button><button id="clearNo">Cancel</button></div>
@@ -319,6 +322,7 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #net #netList .map-by{font-size:22px}
 #net #netList .map-actions,#slots .pair{display:flex;gap:6px;justify-content:center;margin-top:auto;padding-top:4px}
 #net .map-actions button,#slots .pair button{flex:1}
+#slots .pair button.delSlot{flex:none;color:#ff8f8f;padding:7px 9px}
 #slots{width:min(600px,96%)}
 #slots #rows .row span{flex:none}
 </style>
@@ -1555,7 +1559,8 @@ function showSlots(){
     const save=document.createElement('button'),load=document.createElement('button');
     save.textContent=asking===i?'Replace it?':'Save';save.disabled=busy;save.onclick=()=>saveSlot(i);
     load.textContent='Load';load.className='load';load.disabled=!v||busy;load.onclick=()=>loadSlot(i);
-    const buttons=document.createElement('div');buttons.className='pair';buttons.append(save,load);row.append(shot,info,buttons);box.append(row)});
+    const buttons=document.createElement('div');buttons.className='pair';buttons.append(save,load);
+    if(v){const del=document.createElement('button');del.textContent='🗑';del.className='delSlot';del.title='Delete this save';del.setAttribute('aria-label','Delete slot '+(i+1));del.disabled=busy;del.onclick=()=>askDelete(i);buttons.append(del)}row.append(shot,info,buttons);box.append(row)});
 }
 async function saveSlot(i){
   if(slots[i]&&asking!==i){asking=i;$('status').textContent='Slot '+(i+1)+' already has a map. Press again to replace it.';showSlots();return}
@@ -1575,6 +1580,21 @@ function loadSlot(i){
   try{replaceMap(clean(JSON.parse(slots[i].map)));$('slots').hidden=true}
   catch(e){$('status').textContent='That save could not be read.'}
 }
+// deleting a save takes 4 presses
+let delSlot=-1,delLeft=4;
+const delText=()=>{$('delYes').textContent='Yes, delete it ('+delLeft+' more)'};
+function askDelete(i){delSlot=i;delLeft=4;asking=-1;$('delTitle').textContent='Delete slot '+(i+1)+'?';delText();$('delAsk').hidden=false}
+async function deleteSlot(i){
+  busy=true;$('status').textContent='Deleting…';showSlots();
+  let ok=true;
+  try{localStorage.removeItem(SLOTKEY+i)}catch(e){ok=false}
+  await cloudReady;
+  if(cloud)try{await cloud(i).delete()}catch(e){ok=false}
+  if(ok)slots[i]=null;
+  busy=false;$('status').textContent=ok?'Slot '+(i+1)+' deleted.':'Could not delete that save.';showSlots();
+}
+$('delNo').onclick=()=>$('delAsk').hidden=true;
+$('delYes').onclick=()=>{if(--delLeft>0){delText();return}$('delAsk').hidden=true;deleteSlot(delSlot)};
 $('savesBtn').onclick=()=>{asking=-1;$('status').textContent='';$('code').style.display='none';$('slots').hidden=false;refreshSlots()};
 $('slotsClose').onclick=()=>$('slots').hidden=true;
 $('codeBtn').onclick=()=>{$('slots').hidden=true;$('code').style.display='flex';$('txt').value=JSON.stringify(map);$('msg').textContent='';$('txt').select()};
@@ -1582,7 +1602,7 @@ $('close').onclick=()=>$('code').style.display='none';
 $('copy').onclick=()=>{$('txt').select();navigator.clipboard.writeText($('txt').value).then(()=>$('msg').textContent='Copied',()=>$('msg').textContent='Press Ctrl/Cmd+C to copy')};
 $('load').onclick=()=>{try{replaceMap(clean(JSON.parse($('txt').value)));$('code').style.display='none'}catch(e){$('msg').textContent='That is not a map. Paste the whole saved text.'}};
 addEventListener('keydown',e=>{
-  if(!$('mustName').hidden||raceOnly||!$('namePick').hidden||!$('sure').hidden||!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+  if(!$('mustName').hidden||raceOnly||!$('namePick').hidden||!$('sure').hidden||!$('delAsk').hidden||!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?$('redo').click():$('undo').click();return}
   if((e.ctrlKey||e.metaKey)&&k==='d'){e.preventDefault();if(!playing)dup();return}
