@@ -101,7 +101,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
 #net .row span{flex:1;min-width:150px;overflow-wrap:anywhere}
 #net .row small{display:block;color:#9aa3b5}
-body.racing #top>*:not(#homeBtn){display:none!important}
+body.racing #top>*:not(#homeBtn):not(#viewBtn){display:none!important}
 #net input[type=checkbox]{min-width:0}
 #net .map-card{background:#222633;border:1px solid #383d4b;border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
 #net .map-title{font-size:16px;font-weight:600;color:#e8eaf0}
@@ -137,12 +137,13 @@ body.racing #top>*:not(#homeBtn){display:none!important}
 #roomPeople span{display:inline-flex;gap:4px;align-items:center}
 #roomPeople i{width:11px;height:11px;border-radius:50%;border:1px solid #888}
 #roomNote{color:#9aa3b5;font-size:12px}
+#coopBar .coBtn{font-size:11px;padding:2px 7px;margin-left:4px}
 #picks{display:flex;gap:4px;flex-wrap:wrap}
 #picks button{width:20px;height:20px;padding:0;border-radius:50%;border:2px solid #0006}
 #picks button.mine{border-color:#fff;box-shadow:0 0 0 2px #22c58b}
 body.cracing #picks,body.coop #undo,body.coop #redo,body.coop #speed{display:none!important}
 body.guest #demo,body.guest #clear,body.guest #codeBtn,body.guest label:has(#bg),body.guest #slots button.load{display:none!important}
-body.cracing #top>*:not(#homeBtn):not(#play):not(#fit),body.cracing #pieces,body.cracing #props{display:none!important}
+body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn),body.cracing #pieces,body.cracing #props{display:none!important}
 </style>
 <div id="coop" hidden>
   <b>👥 Co-op</b>
@@ -152,13 +153,17 @@ body.cracing #top>*:not(#homeBtn):not(#play):not(#fit),body.cracing #pieces,body
   <button id="coopClose">Close</button>
 </div>
 <style>
-#sure{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
-#sure[hidden]{display:none}
-#sure div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
-#sure b{font-size:26px}
-#sure button{background:#8f1212;border-color:#fff;color:#fff;font-weight:700;padding:11px}
-#sure button:hover{background:#a81818}
+#leaveAsk{z-index:13!important}
+#sure,#leaveAsk{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
+#sure[hidden],#leaveAsk[hidden]{display:none}
+#sure div,#leaveAsk div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
+#sure b,#leaveAsk b{font-size:26px}
+#sure button,#leaveAsk button{background:#8f1212;border-color:#fff;color:#fff;font-weight:700;padding:11px}
+#sure button:hover,#leaveAsk button:hover{background:#a81818}
 </style>
+<div id="leaveAsk" hidden role="alertdialog" aria-label="Leave the race?">
+  <div><b>Leave the race?</b><span>You will go back to the home screen.</span><button id="leaveYes">Yes, leave</button><button id="leaveNo">Stay</button></div>
+</div>
 <div id="sure" hidden role="alertdialog" aria-label="Are you sure?">
   <div><b>Are you sure?</b><span>This removes every piece. Press the button 3 times.</span><button id="clearYes">Yes, clear it</button><button id="clearNo">Cancel</button></div>
 </div>
@@ -199,6 +204,7 @@ body.cracing #top>*:not(#homeBtn):not(#play):not(#fit),body.cracing #pieces,body
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
   <button id="play">▶ Play</button>
+  <button id="viewBtn" hidden title="Stick the camera to one marble">👁 View</button>
   <button id="speed" hidden title="Early access feature">⏩ Speed 1×</button>
   <span id="badge" hidden></span>
   <button id="undo">↶ Undo</button>
@@ -356,7 +362,7 @@ const TYPES={
   stairs:   {name:'▟ Stairs',      w:200,h:120},
   spiral:   {name:'@ Spiral',      w:200,h:200},
   pad:      {name:'▔ Bounce pad',  w:140,h:14,power:2},
-  slider:   {name:'↔ Moving wall', w:260,h:14,rate:1.5},
+  slider:   {name:'↔ Moving wall', w:260,h:14,rate:1.5,shape:'line',size:100},
   pendulum: {name:'⚲ Pendulum',    w:160,h:120,rate:2},
   boost:    {name:'» Booster',     w:120,h:50,power:2},
   fan:      {name:'≋ Fan',         w:90,h:180,power:2},
@@ -366,6 +372,8 @@ const TYPES={
   portal:   {name:'◉ Portal in',   w:60,h:60},
   exit:     {name:'◎ Portal out',  w:60,h:60}
 };
+// what a moving wall can be shaped like
+const SHAPES=['line','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral'];
 const ZONES=['lava','home','boost','fan','magnet','moon','mud','portal','exit'], MOVING=['spinner','spikes','pump','slider','pendulum'];
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
 // how far the crank and flywheel reach below a pump's box
@@ -429,7 +437,10 @@ function geom(o,back=0){
     case'trap': { // closed for half of each turn, then the two flaps drop
       const open=Math.sin((phase.get(o)||0)-back*o.rate)<0;
       lines=open?[[[-hw,0],[-hw+8,Math.min(hw,60)]],[[hw,0],[hw-8,Math.min(hw,60)]]]:[[[-hw,0],[0,0]],[[0,0],[hw,0]]];break}
-    case'slider': {const len=Math.min(w*.4,120),x=Math.sin((phase.get(o)||0)-back*o.rate)*(hw-len/2);lines=[[[x-len/2,0],[x+len/2,0]]];break}
+    case'slider': { // any shape, sliding from one end of its box to the other
+      const len=Math.min(o.size,w),x=Math.sin((phase.get(o)||0)-back*o.rate)*(w-len)/2;
+      const shape=o.shape==='line'?[[[-len/2,0],[len/2,0]]]:geom({type:o.shape,w:len,h,gap:40}).lines;
+      lines=shape.map(l=>l.map(([px,py])=>[px+x,py]));break}
     case'pendulum': {const t=Math.sin((phase.get(o)||0)-back*o.rate)*1.1,x=Math.sin(t)*Math.min(hw,h*.9),y=-hh+Math.cos(t)*h*.85;
       lines=[[[0,-hh],[x,y]],arcPts(14,14,0,TAU,14).map(([px,py])=>[px+x,py+y])];break}
     case'pipe': { // in at the bottom left, up and over, out on the right
@@ -449,7 +460,7 @@ let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own m
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
   if(d.color)o.color=d.color;
-  for(const k of ['laps','delay','arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
+  for(const k of ['shape','size','laps','delay','arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
 function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
@@ -465,13 +476,14 @@ function clean(data){
   let starts=0,total=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={laps:[1,20],delay:[0,30],power:[0,5],rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
+    const lim={size:[10,1000],laps:[1,20],delay:[0,30],power:[0,5],rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
     for(const k of ['arms','cols','rows','count','laps'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
     if('speed'in o){ // older maps used a negative speed or a flip to reverse
       const rev=(i.dir===-1)!==(+i.speed<0)!==(o.fx!==o.fy);o.dir=rev?-1:1;o.speed=Math.min(20,Math.abs(+i.speed)>=0?Math.abs(+i.speed):o.speed);o.fx=o.fy=false;o.w=o.h=Math.max(o.w,o.h)}
     if(o.type==='line')o.h=o.thick;
+    if('shape'in o)o.shape=SHAPES.includes(i.shape)?i.shape:'line';
     return o}).filter(o=>{
       if(o.type!=='start')return true;
       if(starts>=5)return false;
@@ -555,7 +567,7 @@ function release(){
 let ticks=0;
 function startRace(){
   closeMenu();soloTime=0;
-  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;followed=null;picking=false;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
@@ -825,6 +837,10 @@ function draw(){
     for(let x=Math.floor(-view.x/view.z/GRID)*GRID;x<(W-view.x)/view.z;x+=GRID)
       for(let y=Math.floor(-view.y/view.z/GRID)*GRID;y<(H-view.y)/view.z;y+=GRID)ctx.fillRect(x,y,1.5,1.5)}
   ctx.lineCap='round';ctx.lineJoin='round';
+  const moved=[];
+  for(const o of map.items){const f=glide.get(o);if(!f)continue;const k=1-(performance.now()-f.at)/GLIDE;
+    if(k<=0){glide.delete(o);continue}
+    moved.push([o,o.x,o.y,o.rot]);o.x+=(f.x-o.x)*k;o.y+=(f.y-o.y)*k;o.rot+=Math.atan2(Math.sin(f.rot-o.rot),Math.cos(f.rot-o.rot))*k}
   for(const o of map.items){
     ctx.strokeStyle=ctx.fillStyle=o.color;ctx.lineWidth=o.thick;
     const g=geom(o);
@@ -847,8 +863,12 @@ function draw(){
         ctx.arc(...toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2),o.h/2-R-Math.floor(i/per)*(R*2+2)]),R,0,TAU);ctx.fill()}
     }
   }
+  for(const [o,x,y,rot] of moved){o.x=x;o.y=y;o.rot=rot} // put the real positions back
+  const eased=marbles.filter(m=>m.ox||m.oy);
+  for(const m of eased){m.x+=m.ox;m.y+=m.oy}
   for(const m of marbles){if(m.dead||m.wait)continue;ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
   ctx.fillStyle='#ffffffaa';ctx.beginPath();for(const m of marbles){if(m.dead||m.wait)continue;ctx.moveTo(m.x,m.y-2.5);ctx.arc(m.x-2.3,m.y-2.5,2,0,TAU)}ctx.fill();
+  for(const m of eased){m.x-=m.ox;m.y-=m.oy;m.ox*=.82;m.oy*=.82;if(Math.abs(m.ox)+Math.abs(m.oy)<.3)m.ox=m.oy=0}
   drawRings(ctx);
   if(!playing){
     ctx.strokeStyle='#ffd400';ctx.lineWidth=1.5/view.z;ctx.setLineDash([5/view.z,4/view.z]);
@@ -866,11 +886,23 @@ function draw(){
   }
 }
 let prevT=0,soloTime=0;
+let followed=null,picking=false; // index of the marble the camera sticks to
+const inRace=()=>raceOnly||!!(room&&room.stash);
+function followCamera(){
+  const label=inRace()?'🚪 Leave':'⌂ Home';if($('homeBtn').textContent!==label)$('homeBtn').textContent=label;
+  if(!inRace())$('leaveAsk').hidden=true;
+  if(!playing){followed=null;picking=false}
+  const m=followed===null?null:marbles[followed];
+  if(m){view.x=cv.clientWidth/2-(m.x+(m.ox||0))*view.z;view.y=cv.clientHeight/2-(m.y+(m.oy||0))*view.z}
+  const b=$('viewBtn'),text=picking?'Tap a marble… (cancel)':m?'👁 Stop viewing'+(m.dead?' (popped)':''):'👁 View';
+  b.hidden=!playing;b.classList.toggle('on',picking||!!m);if(b.textContent!==text)b.textContent=text;
+}
+$('viewBtn').onclick=()=>{if(followed!==null||picking){followed=null;picking=false}else picking=true};
 function loop(t){
   const dt=Math.min(.033,(t-prevT)/1000||0);prevT=t;
   if(room&&room.stash)raceFrame(dt);
   else if(playing){soloTime+=dt*raceSpeed;for(;soloTime>=DT;soloTime-=DT)step(DT)} else advance(dt);
-  draw();if(!$('home').hidden){runDemo(dt);drawHome()}
+  followCamera();draw();if(!$('home').hidden){runDemo(dt);drawHome()}
   requestAnimationFrame(loop);
 }
 
@@ -896,6 +928,11 @@ cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);const s=screenPos(e);pointers.set(e.pointerId,s);
   if(pointers.size===2){stopHold();const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:view.z,w:world([(a[0]+b[0])/2,(a[1]+b[1])/2])};drag=null;return}
   const [x,y]=world(s);
+  if(picking&&playing){ // nearest marble to the tap
+    let best=null,near=28/view.z;
+    marbles.forEach((m,i)=>{if(m.dead||m.wait)return;const d=Math.hypot(m.x-x,m.y-y);if(d<near){near=d;best=i}});
+    if(best!==null){followed=best;picking=false;view.z=Math.max(view.z,1.6)}
+    return}
   if(!playing&&e.button===0){
     if(sel){const h=handles(sel).find(k=>Math.hypot(k.p[0]-x,k.p[1]-y)<(e.pointerType==='touch'?20:10)/view.z);
       if(h){drag={mode:h.rotate?'rot':'size',h,o:clone(sel)};return}}
@@ -974,7 +1011,7 @@ const GROUPS=[
 ];
 const pickMenu=$('pickMenu');
 let openGroup=null;
-function closeMenu(){pickMenu.hidden=true;openGroup?.classList.remove('open');openGroup?.setAttribute('aria-expanded','false');openGroup=null}
+function closeMenu(){pickMenu.hidden=true;openGroup?.classList.remove('open','on');openGroup?.setAttribute('aria-expanded','false');openGroup=null}
 // a little picture of the piece, drawn with the same code as the real one
 function thumb(type){
   const c=document.createElement('canvas'),g=c.getContext('2d');c.width=112;c.height=80;
@@ -1011,6 +1048,28 @@ function mapThumb(data){
   }
   return c;
 }
+const shapeName=t=>t==='line'?'Wall':TYPES[t].name.replace(/^\S+ /,'');
+function setShape(o,shape){
+  o.shape=shape;
+  if(shape==='line'){o.size=100;o.h=14}
+  else{const d=TYPES[shape],k=Math.min(1,140/d.w);o.size=Math.round(d.w*k);o.h=Math.max(20,Math.round(d.h*k))}
+  o.w=Math.max(o.w,o.size+120); // always leave room to move
+}
+function openShapes(button){
+  const was=openGroup===button;closeMenu();if(was)return;
+  openGroup=button;button.classList.add('on');button.setAttribute('aria-expanded','true');pickMenu.textContent='';
+  for(const shape of SHAPES){
+    const b=document.createElement('button'),name=document.createElement('span');
+    name.textContent=shapeName(shape);b.dataset.shape=shape;b.classList.toggle('on',sel.shape===shape);b.append(thumb(shape),name);
+    b.onclick=()=>{closeMenu();if(!sel||sel.type!=='slider')return;setShape(sel,shape);commit();props()};pickMenu.append(b);
+  }
+  pickMenu.style.gridTemplateColumns='repeat('+(innerWidth>600?4:2)+',128px)';
+  pickMenu.hidden=false;
+  const at=button.getBoundingClientRect();
+  pickMenu.style.top='auto';pickMenu.style.bottom=innerHeight-at.top+6+'px';
+  pickMenu.style.left=Math.max(8,Math.min(at.left,innerWidth-pickMenu.offsetWidth-8))+'px';
+  pickMenu.style.maxHeight=at.top-16+'px';
+}
 for(const [label,types] of GROUPS){
   const head=document.createElement('button');head.className='group';head.textContent=label+' ▾';
   head.setAttribute('aria-haspopup','true');head.setAttribute('aria-expanded','false');
@@ -1022,9 +1081,9 @@ for(const [label,types] of GROUPS){
       name.textContent=TYPES[type].name.replace(/^\S+ /,'');b.dataset.type=type;b.append(thumb(type),name);
       b.onclick=()=>{closeMenu();addPiece(type)};pickMenu.append(b);
     }
-    pickMenu.hidden=false;
+    pickMenu.style.gridTemplateColumns='';pickMenu.hidden=false;
     const r=head.getBoundingClientRect();
-    pickMenu.style.top=r.bottom+6+'px';pickMenu.style.left=Math.max(8,Math.min(r.left,innerWidth-pickMenu.offsetWidth-8))+'px';
+    pickMenu.style.bottom='auto';pickMenu.style.gridTemplateColumns='';pickMenu.style.top=r.bottom+6+'px';pickMenu.style.left=Math.max(8,Math.min(r.left,innerWidth-pickMenu.offsetWidth-8))+'px';
     pickMenu.style.maxHeight=innerHeight-r.bottom-16+'px';
   };
   $('pieces').append(head);
@@ -1033,6 +1092,7 @@ addEventListener('pointerdown',e=>{if(openGroup&&!pickMenu.contains(e.target)&&!
 addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();if(openGroup&&e.key===' '&&e.target===document.body)closeMenu()});
 addEventListener('resize',closeMenu);
 $('pieces').addEventListener('scroll',closeMenu);
+$('props').addEventListener('scroll',closeMenu);
 function dup(){
   if(group.length){
     const startsInGroup=group.filter(o=>o.type==='start').length;
@@ -1056,7 +1116,7 @@ function roundOff(o){
   o.h=Math.max(16,Math.round(R*(1-Math.cos(a/2)*(a>Math.PI?1:low))));
 }
 function props(){
-  const p=$('props');p.textContent='';
+  const p=$('props');if(openGroup&&p.contains(openGroup))closeMenu();p.textContent='';
   group=sel?[]:group.filter(o=>map.items.includes(o));
   if(group.length&&!playing){
     const n=document.createElement('b');n.textContent=group.length+' selected';
@@ -1073,7 +1133,12 @@ function props(){
     i.onchange=commit;l.append(label,i);p.append(l)};
   const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;p.append(b)};
   field('Color','color','color');
-  if('speed'in sel)field('Size','w','number',16,3000,1);
+  if('shape'in sel){
+    const b=document.createElement('button');b.id='shapeBtn';b.textContent='Shape: '+shapeName(sel.shape)+' ▴';b.setAttribute('aria-haspopup','true');b.onclick=()=>openShapes(b);p.append(b);
+    field('Shape width','size','number',10,1000,1);
+    if(sel.shape!=='line')field('Shape height','h','number',16,3000,1);
+    field('Travel width','w','number',16,3000,1);
+  }else if('speed'in sel)field('Size','w','number',16,3000,1);
   else if(sel.type==='line')field('Length','w','number',16,3000,1);
   else{field('Width','w','number',16,3000,1);field('Height','h','number',16,3000,1)}
   field('Angle°','rot','number',-360,360,1,180/Math.PI);
@@ -1104,7 +1169,7 @@ function fit(){
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
-function replaceMap(m){if(room&&(!room.host||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
+function replaceMap(m){if(room&&(!boss()||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
 // the menu has its own endless race on the starter map, kept apart from yours
 const demo={map:demoMap(),rings:[],marbles:[],order:[],time:0,age:0};
 demo.map.items.find(o=>o.type==='start').count=25;
@@ -1156,13 +1221,16 @@ $('keep').onclick=openEditor;
 $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
 $('factory').onclick=()=>{$('home').hidden=true;replaceMap(factoryMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
-$('homeBtn').onclick=()=>{
+const goHome=()=>{
   if(room){leaveRoom();$('play').disabled=false;}
   if(raceOnly){exitRaceOnly();}
   else if(playing)stopRace();
   $('code').style.display='none';$('slots').hidden=true;$('home').hidden=false;menu(false);
 };
-$('play').onclick=()=>{if(raceOnly)return; if(room){if(room.host)hostRace().catch(()=>alert('Could not start the race.'));return} playing?stopRace():startRace();};
+$('homeBtn').onclick=()=>{if(inRace())$('leaveAsk').hidden=false;else goHome()};
+$('leaveYes').onclick=()=>{$('leaveAsk').hidden=true;goHome()};
+$('leaveNo').onclick=()=>$('leaveAsk').hidden=true;
+$('play').onclick=()=>{if(raceOnly)return; if(room){if(boss())hostRace().catch(()=>alert('Could not start the race.'));return} playing?stopRace():startRace();};
 $('undo').onclick=()=>{if(playing)stopRace();undo()};
 $('redo').onclick=()=>{if(playing)stopRace();redo()};
 $('snap').onclick=()=>{snap=!snap;$('snap').classList.toggle('on',snap)};
@@ -1527,12 +1595,24 @@ addEventListener('keydown',e=>{
 
 /* ---------- co-op: build one map together, then watch the same race ----------
    rooms/<code> {host,bg,race} · members/<uid> {name,pick,seen} · pieces/<id> {o,z} · live/state (the host's race, once a second) */
-let room=null, ids=new WeakMap(), zs=new WeakMap();
+let room=null, ids=new WeakMap(), zs=new WeakMap(), glide=new WeakMap();
+const GLIDE=140; // ms
 const DT=1/480, CODECHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const coopSay=t=>$('coopMsg').textContent=t;
 const editMap=()=>room.stash||map; // during a race, `map` is the frozen copy being raced
 const roomDoc=(...p)=>fb.doc(fb.db,'rooms',room.code,...p), roomList=n=>fb.collection(fb.db,'rooms',room.code,n);
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+// the host, plus anyone the host made co-owner
+const boss=()=>!!room&&(room.host||room.co.includes(account.uid));
+const roomData=change=>({host:room.hostUid,bg:room.bg,race:room.race||0,co:room.co,...change});
+function toggleCo(uid){
+  const co=room.co.includes(uid)?room.co.filter(u=>u!==uid):[...room.co,uid];
+  fb.setDoc(roomDoc(),roomData({co})).catch(()=>coopSay('Could not change co-owner.'));
+}
+function applyPowers(){
+  document.body.classList.toggle('guest',!boss());
+  if(!room.stash)$('play').disabled=!boss();else{$('play').disabled=!boss();$('play').textContent=boss()?'■ Stop':'Race on'}
+}
 function showCoopBtn(){$('coopBtn').hidden=role==='normal'||!account||!$('starter').hidden;if(role==='normal'){$('coop').hidden=true;if(room)leaveRoom(true)}}
 $('coopBtn').onclick=()=>{$('admin').hidden=$('net').hidden=true;$('coop').hidden=false;coopSay('')};
 $('coopClose').onclick=()=>$('coop').hidden=true;
@@ -1546,23 +1626,23 @@ async function enterRoom(make){
   try{
     const code=make?Array.from({length:6},()=>CODECHARS[Math.floor(Math.random()*CODECHARS.length)]).join(''):typed;
     const ref=fb.doc(fb.db,'rooms',code);
-    let info={host:account.uid,bg:map.bg,race:0};
+    let info={host:account.uid,bg:map.bg,race:0,co:[]};
     if(make)await fb.setDoc(ref,info);
     else{const d=await fb.getDoc(ref);if(!d.exists()){coopSay('No room has that code.');entering=false;return}info=d.data()}
     const host=info.host===account.uid;
     ids=new WeakMap();zs=new WeakMap();
     if(playing)stopRace();
-    room={code,host,hostUid:info.host,own:map,seen:new Map(),members:[],pick:-1,stash:null,raceN:0,unsub:[],ready:false,bg:info.bg,history:{},state:null};
+    room={code,host,hostUid:info.host,own:map,seen:new Map(),members:[],pick:-1,stash:null,raceN:0,unsub:[],ready:false,bg:info.bg,history:{},state:null,co:info.co||[],driver:false};
     await fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:-1,seen:fb.serverTimestamp()});
     // the host brings their map; everyone else starts empty and receives it
     if(!make){map={bg:info.bg,items:[]};room.seen=new Map()}
     sel=null;group=[];hist=[];future=[];$('bg').value=map.bg;
-    document.body.classList.add('coop');document.body.classList.toggle('guest',!host);
+    document.body.classList.add('coop');applyPowers();
     $('coop').hidden=true;$('home').hidden=true;$('coopBar').hidden=false;
     if(make)await flush(true);
     listen();props();fit();showMembers();
     room.beat=setInterval(()=>room&&fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:room.pick,seen:fb.serverTimestamp()}).catch(()=>{}),30000);
-    room.sync=setInterval(()=>flush().catch(()=>{}),300);
+    room.sync=setInterval(()=>flush().catch(()=>{}),100);
   }catch(e){if(room)leaveRoom();coopSay('Co-op did not work. Check your Firebase rules.');$('coop').hidden=false;$('home').hidden=false}
   entering=false;
 }
@@ -1580,7 +1660,7 @@ async function flush(first){
   }
   for(const id of [...room.seen.keys()])if(!here.has(id)){room.seen.delete(id);writes.push([id,null])}
   const bg=editMap().bg;
-  if(room.host&&bg!==room.bg){room.bg=bg;await fb.setDoc(roomDoc(),{host:room.hostUid,bg,race:room.race||0})}
+  if(boss()&&bg!==room.bg){room.bg=bg;await fb.setDoc(roomDoc(),roomData())}
   const code=room.code;
   for(let i=0;i<writes.length;i+=400){
     const batch=fb.writeBatch(fb.db);
@@ -1601,7 +1681,8 @@ function receive(docs){
     if(!next)continue;
     room.seen.set(d.id,{o:v.o,z:v.z});
     let o=mine.get(d.id);
-    if(o){if(held.has(o))continue;const a=phase.get(o);for(const k in o)delete o[k];Object.assign(o,next);if(a!==undefined)phase.set(o,a)}
+    if(o){if(held.has(o))continue;const a=phase.get(o);
+      if(!playing&&Math.hypot(next.x-o.x,next.y-o.y)<400)glide.set(o,{x:o.x,y:o.y,rot:o.rot,at:performance.now()});for(const k in o)delete o[k];Object.assign(o,next);if(a!==undefined)phase.set(o,a)}
     else{o=next;ids.set(o,d.id);target.items.push(o)}
     zs.set(o,v.z);changed=true;if(o===sel)touched=true;
   }
@@ -1623,17 +1704,19 @@ function listen(){
     fb.onSnapshot(roomList('members'),q=>{if(!room)return;room.members=q.docs.map(d=>({uid:d.id,...d.data()}));showMembers();if(room.stash)board()},lost),
     fb.onSnapshot(roomDoc(),d=>{
       if(!room||!d.exists())return;const v=d.data();room.race=v.race||0;
-      if(!room.host&&v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
+      const had=boss();room.co=v.co||[];if(had!==boss()){applyPowers();props()}
+      showMembers();
+      if(v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
       if(room.race&&room.race.n!==room.raceN)beginRace(room.race);
       else if(!room.race&&room.stash)endRace();
     },lost),
-    fb.onSnapshot(roomDoc('live','state'),d=>{if(room&&!room.host&&d.exists()){room.state=d.data();follow()}},lost));
+    fb.onSnapshot(roomDoc('live','state'),d=>{if(room&&!room.driver&&d.exists()){room.state=d.data();room.target=room.state.tick;follow()}},lost));
 }
 function leaveRoom(noCall){
   if(!room)return;
   const r=room;clearInterval(r.beat);clearInterval(r.sync);r.unsub.forEach(f=>f());
   if(r.stash)endRace();
-  if(r.host&&r.race&&!noCall)fb.setDoc(roomDoc(),{host:r.hostUid,bg:r.bg,race:0}).catch(()=>{});
+  if(r.driver&&r.race&&!noCall)fb.setDoc(roomDoc(),roomData({race:0})).catch(()=>{});
   if(!noCall&&account)fb.deleteDoc(roomDoc('members',account.uid)).catch(()=>{});
   room=null;
   if(!r.host)map=r.own; // you get your own map back; the host keeps what was built
@@ -1652,13 +1735,15 @@ function showMembers(){
   const list=$('roomPeople');list.textContent='';
   const people=present();
   for(const m of people){
-    const s=document.createElement('span'),dot=document.createElement('i');
-    dot.style.background=MARBLES[m.pick]||'transparent';s.append(dot,String(m.name)+(m.uid===room.hostUid?' 👑':''));list.append(s);
+    const s=document.createElement('span'),dot=document.createElement('i'),co=room.co.includes(m.uid);
+    dot.style.background=MARBLES[m.pick]||'transparent';s.append(dot,String(m.name)+(m.uid===room.hostUid?' 👑':co?' ⭐':''));
+    if(room.host&&m.uid!==room.hostUid){const b=document.createElement('button');b.className='coBtn';b.textContent=co?'Remove co-owner':'Make co-owner';b.onclick=()=>toggleCo(m.uid);s.append(b)}
+    list.append(s);
   }
   const hosted=people.some(m=>m.uid===room.hostUid);
-  $('roomNote').textContent=room.stash?'Race on!':room.host?'Press ▶ Play to start the race for everyone.':hosted?'The host starts the race. Pick your marble:':'The host is not here right now.';
+  $('roomNote').textContent=room.stash?'Race on!':boss()?'Press ▶ Play to start the race for everyone.':hosted?'The host starts the race. Pick your marble:':'The host is not here right now.';
   [...$('picks').children].forEach((b,i)=>{b.classList.toggle('mine',i===room.pick);b.disabled=!!room.stash});
-  if(!room.host&&!room.stash){$('play').disabled=true}
+  if(!boss()&&!room.stash){$('play').disabled=true}
 }
 MARBLES.forEach((c,i)=>{
   const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Pick marble colour '+(i+1));
@@ -1669,51 +1754,60 @@ $('roomCopy').onclick=()=>navigator.clipboard.writeText(room.code).then(()=>{$('
 const picked=colour=>room?present().filter(m=>MARBLES[m.pick]===colour).map(m=>String(m.name)):[];
 /* the race: every screen runs the same steps from the same random seed; the host's copy settles any difference */
 async function hostRace(){
-  if(room.race){await fb.setDoc(roomDoc(),{host:room.hostUid,bg:room.bg,race:0});return}
+  if(room.race){await fb.setDoc(roomDoc(),roomData({race:0}));return}
   const data=JSON.stringify(map);if(data.length>200000){alert('That map is too big to race in co-op.');return}
   await flush(true);
-  await fb.setDoc(roomDoc(),{host:room.hostUid,bg:room.bg,race:{n:Date.now(),seed:Math.floor(Math.random()*1e9),map:data}});
+  await fb.setDoc(roomDoc(),roomData({race:{n:Date.now(),seed:Math.floor(Math.random()*1e9),map:data,by:account.uid}}));
 }
 function seeded(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function beginRace(r){
   let frozen;try{frozen=clean(JSON.parse(r.map))}catch(e){return}
   if(room.stash)endRace();
-  room.raceN=r.n;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
+  room.raceN=r.n;room.driver=r.by===account.uid;room.state=null;room.target=0;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
   map=frozen;drag=null;group=[];$('slots').hidden=true;$('code').style.display='none';$('sure').hidden=true;
-  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;followed=null;picking=false;marbles=spawn(seeded(r.seed));
   document.body.classList.add('cracing');
-  $('play').textContent=room.host?'■ Stop':'Race on';$('play').disabled=!room.host;$('play').classList.add('on');
+  $('play').textContent=boss()?'■ Stop':'Race on';$('play').disabled=!boss();$('play').classList.add('on');
   board();props();fit();showMembers();follow();
 }
 function endRace(){
   map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();
   document.body.classList.remove('cracing');
-  $('play').textContent='▶ Play';$('play').disabled=!room.host;$('play').classList.remove('on');$('board').style.display='none';
+  $('play').textContent='▶ Play';$('play').disabled=!boss();$('play').classList.remove('on');$('board').style.display='none';
   props();fit();showMembers();
 }
 function raceStep(){
   room.tick++;step(DT);
   if(room.tick%480)return;
-  if(!room.host){room.history[room.tick]=marbles.map(m=>[m.x,m.y]);delete room.history[room.tick-480*10];return}
+  if(!room.driver){room.history[room.tick]=marbles.map(m=>[m.x,m.y]);delete room.history[room.tick-480*10];
+    if(room.state&&room.state.tick===room.tick&&!room.replaying)follow();return}
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
   if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
   fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0,m.cool||0,m.laps||0,m.inside?1:0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
-  room.acc+=dt;
+  // behind the host? run a bit fast until level, so it looks smooth
+  const behind=!room.driver&&room.state&&room.state.n===room.raceN&&room.target>room.tick;
+  room.acc+=behind?dt*1.35:dt;
   while(room.acc>=DT){room.acc-=DT;raceStep()}
 }
 function follow(){
   const s=room.state;if(!s||!room.stash||s.n!==room.raceN)return;
   let list,done;try{list=JSON.parse(s.m);done=JSON.parse(s.order)}catch(e){return}
   if(list.length!==marbles.length)return;
+  if(s.tick>room.tick+480*2){} // far behind (joined late): jump straight there
+  else if(s.tick>room.tick)return; // nearly there: compare on arrival
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
+  const before=marbles.map(m=>[m.x,m.y]),jumped=s.tick>now;
   list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10];m.cool=v[11]||0;m.laps=v[12]||0;m.inside=!!v[13]});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
   phase=new WeakMap();advance(time);
+  room.replaying=true;
   while(room.tick<now)raceStep(); // catch back up
+  room.replaying=false;
+  if(!jumped)marbles.forEach((m,i)=>{const dx=before[i][0]-m.x,dy=before[i][1]-m.y;if(Math.hypot(dx,dy)<120){m.ox=dx;m.oy=dy}});
   board();
 }
 
