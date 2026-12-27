@@ -98,9 +98,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
 #net .row span{flex:1;min-width:150px;overflow-wrap:anywhere}
 #net .row small{display:block;color:#9aa3b5}
+body.racing #top>*:not(#homeBtn){display:none!important}
+#net input[type=checkbox]{min-width:0}
 #net .map-card{background:#222633;border:1px solid #383d4b;border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
-#net .map-title{font-size:18px;font-weight:700;color:#e8eaf0}
-#net .map-by{font-size:15px;font-weight:600;color:#c9a7ff}
+#net .map-title{font-size:16px;font-weight:600;color:#e8eaf0}
+#net .map-by{font-size:24px;font-weight:800;color:#c9a7ff;overflow-wrap:anywhere}
 #net .map-meta{font-size:12px;color:#9aa3b5}
 #net .map-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 </style>
@@ -148,6 +150,18 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
       <button id="nameCancel">Cancel</button>
     </div>
   </div>
+</div>
+<style>
+#mustName{position:fixed;inset:0;z-index:14;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px}
+#mustName[hidden]{display:none}
+#mustName form{background:#191c24;border:1px solid #c9a7ff;border-radius:14px;padding:22px;width:min(360px,100%);display:flex;flex-direction:column;gap:12px;text-align:center}
+#mustName input{background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:10px;font-size:16px;text-align:center}
+#mustErr{color:#ff6b6b;min-height:18px}
+</style>
+<div id="mustName" hidden role="dialog" aria-label="Put in your name">
+  <form id="mustForm"><b>Put in your name</b><span id="mustRole"></span>
+    <input id="mustInput" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off">
+    <div id="mustErr" role="status"></div><button>Save name</button><button type="button" id="mustOut">Sign out instead</button></form>
 </div>
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
@@ -211,7 +225,7 @@ const TYPES={
   spinner:  {name:'✚ Spinner',     w:110,h:110,speed:2,arms:4},
   spikes:   {name:'✹ Spike wheel', w:90,h:90,speed:1.5,arms:8},
   pegs:     {name:'⁙ Peg field',   w:200,h:120,cols:6,rows:4},
-  start:    {name:'⚑ Start',       w:120,h:90,count:12},
+  start:    {name:'⚑ Marble spawn',       w:120,h:90,count:12},
   finish:   {name:'🏁 Finish',     w:160,h:40}
 };
 let phase=new WeakMap(); // current angle of each spinning piece
@@ -257,7 +271,7 @@ function toLocal(o,x,y){const c=Math.cos(o.rot),s=Math.sin(o.rot),dx=x-o.x,dy=y-
 
 /* ---------- state ---------- */
 let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
-let raceSpeed=1, raceOnly=false, playerName='';
+let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own map while you watch an online race
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
   for(const k of ['arc','gap','speed','arms','cols','rows','count'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
@@ -311,26 +325,26 @@ function demoMap(){
 
 /* ---------- simulation ---------- */
 function spawn(){
-  const marbles=[];let n=0;
-  for(const o of map.items)if(o.type==='start'){
+  const marbles=[],list=map.items.filter(o=>o.type==='start');let n=0;
+  // one marble from each spawn in turn, so a big spawn can't use up all 100 and leave the others empty
+  for(let i=0;marbles.length<100&&list.some(o=>i<o.count);i++)for(const o of list){
+    if(i>=o.count||marbles.length>=100)continue;
     const per=Math.max(1,Math.floor((o.w-o.thick)/(R*2+2)));
-    for(let i=0;i<o.count&&marbles.length<100;i++,n++){
-      const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+Math.random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
-      marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[n%MARBLES.length],done:false,still:0});
-    }
+    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+Math.random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
+    marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[n++%MARBLES.length],done:false,still:0});
   }
   return marbles;
 }
 function startRace(){
   playing=true;time=0;phase=new WeakMap();order=[];sel=null;marbles=spawn();
   if(raceOnly){
-    $('play').textContent='Racing…';$('play').disabled=true;$('play').classList.add('on');
+    document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
     for(const id of ['undo','redo','snap','fit','bg','paint','paintAll','savesBtn','codeBtn','demo','clear','speed']){const el=$(id);if(el)el.hidden=true;}
     $('pieces').style.display='none';
     $('props').style.display='none';
   }else{
-    $('play').textContent=marbles.length?'■ Stop':'■ Stop (add a Start piece)';$('play').disabled=false;$('play').classList.add('on');
+    $('play').textContent=marbles.length?'■ Stop':'■ Stop (add a Marble spawn)';$('play').disabled=false;$('play').classList.add('on');
   }
   $('board').style.display='none';props();
 }
@@ -339,7 +353,9 @@ function stopRace(){
   playing=false;marbles=[];$('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');$('board').style.display='none';props();
 }
 function exitRaceOnly(){
+  document.body.classList.remove('racing');
   raceOnly=false;playing=false;marbles=[];order=[];
+  if(myMap){map=myMap;myMap=null;sel=null}
   $('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');
   $('board').style.display='none';
   for(const id of ['undo','redo','snap','fit','bg','paint','paintAll','savesBtn','codeBtn','demo','clear']){const el=$(id);if(el)el.hidden=false;}
@@ -544,8 +560,10 @@ for(const [type,d] of Object.entries(TYPES)){
   const b=document.createElement('button');b.textContent=d.name;
   b.onclick=()=>{
     if(playing)stopRace();
-    if(type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Start pieces allowed.');return;}
-    const [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);sel=make(type,sn(x),sn(y));map.items.push(sel);commit();props();
+    if(type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Marble spawns allowed.');return;}
+    let [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);x=sn(x);y=sn(y);
+    if(type==='start')while(map.items.some(o=>o.type==='start'&&Math.abs(o.x-x)<o.w&&Math.abs(o.y-y)<o.h))x+=140;
+    sel=make(type,x,y);map.items.push(sel);commit();props();
   };
   $('pieces').append(b);
 }
@@ -553,11 +571,11 @@ function dup(){
   if(group.length){
     const startsInGroup=group.filter(o=>o.type==='start').length;
     const currentStarts=map.items.filter(o=>o.type==='start').length;
-    if(currentStarts+startsInGroup>5){alert('Max 5 Start pieces allowed.');return;}
+    if(currentStarts+startsInGroup>5){alert('Max 5 Marble spawns allowed.');return;}
     group=group.map(o=>Object.assign(clone(o),{x:o.x+30,y:o.y+30}));map.items.push(...group);commit();props();return;
   }
   if(!sel)return;
-  if(sel.type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Start pieces allowed.');return;}
+  if(sel.type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Marble spawns allowed.');return;}
   sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props();
 }
 function del(){
@@ -692,13 +710,29 @@ function applyEarly(){
 }
 function setRole(next){
   role=next;$('badge').textContent=$('roleTag').textContent=BADGE[role];$('badge').hidden=$('roleTag').hidden=role==='normal';
-  applyEarly();showPanel();updateOnline();
+  applyEarly();showPanel();updateOnline();askForName();
+}
+// names are stored as profiles/<email>; firestore.rules lets each person write only their own
+let myName=null,nameLoaded=false,names={};
+function askForName(){
+  const need=!!account&&nameLoaded&&!myName&&role!=='normal';
+  $('mustName').hidden=!need;
+  if(need)$('mustRole').textContent=BADGE[role]+' accounts need a name.';
+}
+async function loadName(user){
+  try{
+    const d=await fb.getDoc(fb.doc(fb.db,'profiles',user.email.toLowerCase()));
+    if(account!==user)return;
+    myName=d.exists()?d.data().name:null;nameLoaded=true;
+    if(myName)$('nick').value=myName;
+  }catch(e){if(account===user)say('Could not load your name. Check your Firebase rules.')}
+  askForName();showPanel();
 }
 function showPanel(){
   const owner=role==='owner',any=role!=='normal';
   $('adminTitle').textContent=owner||role==='admin'?'Admin dashboard':any?'Early testing':'Sign in';
   $('signIn').hidden=!fb||!!account;$('signOut').hidden=!account;
-  $('who2').hidden=!account;$('who2').textContent=account?account.email+' · '+BADGE[role]:'';
+  $('who2').hidden=!account;$('who2').textContent=account?(myName?myName+' · ':'')+account.email+' · '+BADGE[role]:'';
   $('ownerBox').hidden=!owner;$('earlyRow').hidden=!any;$('stats').hidden=!(owner||role==='admin');
   const n=k=>people.filter(p=>p.role===k).length;
   $('stats').textContent=owner?n('admin')+' admin(s) · '+n('tester')+' early tester(s)':'Only the owner can add or remove people.';
@@ -707,7 +741,7 @@ function showPeople(){
   const box=$('testers');box.textContent='';
   for(const p of people){
     const row=document.createElement('div'),info=document.createElement('span'),tag=document.createElement('small'),pick=document.createElement('select'),del=document.createElement('button');
-    row.className='row';tag.textContent=' '+BADGE[p.role];info.append(p.email,tag);
+    row.className='row';tag.textContent=' '+BADGE[p.role];info.append(names[p.email]?names[p.email]+' ('+p.email+')':p.email+' (no name yet)',tag);
     for(const k of ['admin','tester'])pick.add(new Option(BADGE[k],k));
     pick.value=p.role;pick.setAttribute('aria-label','Role for '+p.email);
     pick.onchange=()=>change(()=>fb.setDoc(fb.doc(fb.db,'roles',p.email),{role:pick.value}),'Role changed.');
@@ -723,8 +757,9 @@ async function change(action,done){
 const clean_role=d=>d&&(d.role==='admin'||d.role==='tester')?d.role:'normal';
 // runs on every sign-in and sign-out
 async function signedIn(user){
-  unsubscribe.forEach(f=>f());unsubscribe=[];people=[];showPeople();account=user;setRole('normal');say('');
+  unsubscribe.forEach(f=>f());unsubscribe=[];people=[];showPeople();account=user;myName=null;nameLoaded=false;setRole('normal');say('');
   if(!user)return;
+  loadName(user);
   let owner=false;
   try{await fb.getDoc(fb.doc(fb.db,'owner','check'));owner=true}catch(e){}
   if(account!==user)return; // signed out or switched while we were asking
@@ -733,6 +768,7 @@ async function signedIn(user){
     unsubscribe.push(fb.onSnapshot(fb.collection(fb.db,'roles'),q=>{
       people=q.docs.map(d=>({email:d.id,role:clean_role(d.data())})).filter(p=>p.role!=='normal');showPeople();showPanel();
     },()=>say('Could not load your list. Check your Firebase rules.')));
+    unsubscribe.push(fb.onSnapshot(fb.collection(fb.db,'profiles'),q=>{names=Object.fromEntries(q.docs.map(d=>[d.id,d.data().name]));showPeople()},()=>{}));
   }else{
     // stays connected, so removing someone takes effect while their page is open
     unsubscribe.push(fb.onSnapshot(fb.doc(fb.db,'roles',user.email.toLowerCase()),d=>setRole(clean_role(d.exists()?d.data():null)),
@@ -754,6 +790,15 @@ async function openAdmin(){
   say(fb?'':window.FIREBASE_CONFIG?'Could not reach Firebase. Check your connection and config.':'Not set up yet: add your Firebase config to firebase-config.js.');
 }
 $('adminBtn').onclick=()=>{$('net').hidden=true;openAdmin()};
+$('mustForm').onsubmit=async e=>{
+  e.preventDefault();const user=account,checked=moderateName($('mustInput').value);
+  if(!checked.ok){$('mustErr').textContent=checked.msg;return}
+  try{await fb.setDoc(fb.doc(fb.db,'profiles',user.email.toLowerCase()),{name:checked.name})}
+  catch(x){$('mustErr').textContent='Could not save. Check your Firebase rules.';return}
+  if(account!==user)return;
+  myName=checked.name;$('nick').value=myName;$('mustErr').textContent='';$('mustInput').value='';askForName();showPanel();
+};
+$('mustOut').onclick=()=>{$('mustName').hidden=true;fb.signOut(fb.auth)};
 $('adminClose').onclick=()=>$('admin').hidden=true;
 $('signIn').onclick=()=>{say('');netSay('');fb.signInWithPopup(fb.auth,new fb.GoogleAuthProvider()).catch(()=>{say('Sign-in did not finish. Allow pop-ups and try again.');netSay('Sign-in did not finish. Allow pop-ups and try again.')})};
 $('signOut').onclick=()=>fb.signOut(fb.auth);
@@ -831,15 +876,15 @@ function mapRow(id,m){
   const by=document.createElement('div');by.className='map-by';by.textContent=m.by||'Anonymous';
   const meta=document.createElement('div');meta.className='map-meta';
   meta.textContent=(m.email?m.email+' · ':'')+m.pieces+' pieces'+(m.badge!=='normal'&&BADGE[m.badge]?' · '+BADGE[m.badge]:'');
-  row.append(title,by,meta);
+  row.append(by,title,meta);
   const actions=document.createElement('div');actions.className='map-actions';
   const btn=(text,f)=>{const b=document.createElement('button');b.textContent=text;b.onclick=f;actions.append(b)};
   const open=race=>{
     let loaded;try{loaded=clean(JSON.parse(m.map))}catch(e){netSay('That map is broken and could not be opened.');return}
     const go=()=>{
-      $('net').hidden=true;$('home').hidden=true;replaceMap(loaded);
-      if(race){raceOnly=true;startRace();}
-      else raceOnly=false;
+      $('net').hidden=true;$('home').hidden=true;
+      if(race){myMap=map;map=loaded;sel=null;group=[];raceOnly=true;raceSpeed=1;fit();startRace();fit();}
+      else replaceMap(loaded);
     };
     if(race)askRaceName(go); else go();
   };
@@ -945,7 +990,7 @@ $('close').onclick=()=>$('code').style.display='none';
 $('copy').onclick=()=>{$('txt').select();navigator.clipboard.writeText($('txt').value).then(()=>$('msg').textContent='Copied',()=>$('msg').textContent='Press Ctrl/Cmd+C to copy')};
 $('load').onclick=()=>{try{replaceMap(clean(JSON.parse($('txt').value)));$('code').style.display='none'}catch(e){$('msg').textContent='That is not a map. Paste the whole saved text.'}};
 addEventListener('keydown',e=>{
-  if(!$('sure').hidden||!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+  if(!$('mustName').hidden||raceOnly||!$('namePick').hidden||!$('sure').hidden||!$('home').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?$('redo').click():$('undo').click();return}
   if((e.ctrlKey||e.metaKey)&&k==='d'){e.preventDefault();if(!playing)dup();return}
