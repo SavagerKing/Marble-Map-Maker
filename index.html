@@ -340,9 +340,46 @@ const TYPES={
   finish:   {name:'🏁 Finish',     w:160,h:40},
   belt:     {name:'⇄ Conveyor belt',w:280,h:34,rate:1.5},
   pump:     {name:'⇕ Piston pump', w:80,h:100,rate:1.6,offset:0},
-  pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30}
+  pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30},
+  triangle: {name:'▲ Triangle bumper',w:100,h:90},
+  hex:      {name:'⬡ Hex bumper',w:100,h:90},
+  star:     {name:'★ Star bumper',w:100,h:100,points:10},
+  zigzag:   {name:'〰 Zigzag wall',w:220,h:90,teeth:6},
+  bowl:     {name:'⌣ Bowl',w:180,h:100},
+  bridge:   {name:'⌒ Bridge track',w:220,h:90,gap:28},
+  spring:   {name:'♨ Spring coil',w:130,h:100,turns:7},
+  domino:   {name:'▮ Domino',w:24,h:90},
+  gate:     {name:'╫ Gate',w:100,h:100},
+  magnet:   {name:'∩ Magnet',w:120,h:100},
+  seesaw:   {name:'⚖ Seesaw',w:180,h:24},
+  flipper:  {name:'╱ Pinball flipper',w:110,h:24}
 };
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
+/* ---- advanced physics knobs (tuned for feel) ---- */
+const PHYS = {
+  gravity: 720,          // downward accel
+  drag: 0.9992,          // horizontal air resistance per sub-step
+  topSpeed: 1700,
+  wallRest: 0.42,        // default wall restitution (velocity-dependent boost below)
+  pegRest: 0.62,
+  springRest: 1.35,      // spring coils launch marbles
+  dominoRest: 0.68,
+  marbleRest: 0.82,      // marble-marble
+  stillSpeed: 10,        // below this, start stuck timer
+  stillTime: 1.2,
+  magnetStrength: 2600,  // force scale
+  magnetMin: 18,
+  magnetMaxFactor: 1.35, // max range = w * this
+  seesawInertiaScale: 0.028,
+  seesawDamp: 0.972,
+  seesawMaxOmega: 3.6,
+  seesawMaxTilt: 1.05,   // ~60°
+  flipperStiffness: 14,
+  flipperDamp: 5.5,
+  flipperKick: 0.0035,
+  flipperMaxOmega: 10,
+  flipperMaxTilt: 1.05   // ~60°
+};
 // how far the crank and flywheel reach below a pump's box
 const pumpBase=o=>30+o.h*.975+22;
 // where the top of a pump's piston is right now (it slopes down towards the tall wall)
@@ -351,6 +388,7 @@ function piston(o,back=0){
   return {left:y-rise*(1-u*.4),right:y,hw,hh};
 }
 let phase=new WeakMap(); // current angle of each spinning piece
+let angVel=new WeakMap(); // angular velocity for seesaws / flippers
 function advance(dt){for(const o of map.items){const w='speed'in o?o.speed*o.dir:o.rate;if(w!==undefined&&o.type!=='pipe')phase.set(o,((phase.get(o)||0)+dt*w)%(Math.PI*2*(o.type==='belt'?1000:1)))}}
 function arcPts(rx,ry,a0,a1,n=40){const p=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;p.push([Math.cos(a)*rx,Math.sin(a)*ry])}return p}
 // stretch a set of polylines so their bounding box is exactly w × h, centred on 0,0
@@ -395,6 +433,20 @@ function geom(o,back=0){
       for(let i=0;i<=16;i++){const a=Math.PI+i/16*Math.PI/2;path.push([mid+Math.cos(a)*(mid+hw),hh+Math.sin(a)*(hh-top)])}
       for(let i=1;i<=16;i++){const a=-Math.PI/2+i/16*Math.PI/2;path.push(o.drop?[mid+Math.cos(a)*(hw-mid),out+Math.sin(a)*(out-top)]:[mid+(hw-mid)*i/16,top])}
       lines=[path];break}
+    case'triangle': lines=[[[-hw,hh],[0,-hh],[hw,hh],[-hw,hh]]];break;
+    case'hex': {const p=[];for(let i=0;i<6;i++){const a=-Math.PI/2+i*TAU/6;p.push([Math.cos(a)*hw,Math.sin(a)*hh])}p.push(p[0]);lines=[p];break}
+    case'star': {const p=[];for(let i=0;i<o.points;i++){const a=-Math.PI/2+i*TAU/o.points,r=i%2?.42:1;p.push([Math.cos(a)*hw*r,Math.sin(a)*hh*r])}p.push(p[0]);lines=[p];break}
+    case'zigzag': {const p=[];for(let i=0;i<=o.teeth*2;i++)p.push([-hw+w*i/(o.teeth*2),i%2?-hh:hh]);lines=[p];break}
+    case'bowl': lines=[arcPts(hw,hh,0,Math.PI,40)];break;
+    case'bridge': {const p=arcPts(hw,hh,-Math.PI,0,40);lines=[offsetLine(p,-o.gap/2),offsetLine(p,o.gap/2)];break}
+    case'spring': {const p=[];for(let i=0;i<=o.turns*8;i++){const u=i/(o.turns*8),a=u*o.turns*TAU;p.push([-hw+w*u,Math.sin(a)*hh])}lines=[p];break}
+    case'domino': lines=[[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh],[-hw,-hh]]];break;
+    case'gate': lines=[[[-hw,-hh],[hw,-hh]],[[-hw,hh],[hw,hh]],[[0,-hh],[0,hh]]];break;
+    case'magnet': {const p=[[-hw,-hh],[-hw,hh-hh*.35],...arcPts(hw*.65,hh*.65,Math.PI,0,32).map(([x,y])=>[x,y+hh-hh*.35]),[hw,-hh]];lines=[p];break}
+    case'seesaw': {const tilt=(phase.get(o)||0)-(angVel.get(o)||0)*back,ct=Math.cos(tilt),st=Math.sin(tilt);
+      lines=[[[-hw*ct,-hw*st],[hw*ct,hw*st]]];dots.push([0,hh+8,8]);break}
+    case'flipper': {const tilt=(phase.get(o)||0)-(angVel.get(o)||0)*back,ct=Math.cos(tilt),st=Math.sin(tilt),base=[-hw,hh*.25];
+      lines=[[base,[base[0]+hw*2*ct,base[1]+hw*2*st]]];dots.push([-hw,hh*.25,hh*.55]);break}
   }
   return {lines,dots};
 }
@@ -406,7 +458,7 @@ let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
 let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own map while you watch an online race
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
-  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
+  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop','points','teeth','turns'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
 function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
@@ -422,9 +474,9 @@ function clean(data){
   let starts=0,total=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
+    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500],points:[4,24],teeth:[2,24],turns:[2,20]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
-    for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
+    for(const k of ['arms','cols','rows','count','points','teeth','turns'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
     if('speed'in o){ // older maps used a negative speed or a flip to reverse
       const rev=(i.dir===-1)!==(+i.speed<0)!==(o.fx!==o.fy);o.dir=rev?-1:1;o.speed=Math.min(20,Math.abs(+i.speed)>=0?Math.abs(+i.speed):o.speed);o.fx=o.fy=false;o.w=o.h=Math.max(o.w,o.h)}
@@ -483,7 +535,7 @@ function factoryMap(){
 }
 
 /* ---------- simulation ---------- */
-const MAXMARBLES=500, TOPSPEED=1600;
+const MAXMARBLES=500, TOPSPEED=PHYS.topSpeed;
 const marblesSet=except=>map.items.reduce((n,o)=>n+(o.type==='start'&&o!==except?o.count:0),0);
 const across=o=>Math.max(1,Math.floor((o.w-o.thick)/(R*2+2))), tall=o=>Math.max(1,Math.floor(o.h/(R*2+2)));
 function spawn(random=Math.random){
@@ -512,7 +564,7 @@ function release(){
 let ticks=0;
 function startRace(){
   closeMenu();soloTime=0;
-  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
+  playing=true;time=0;phase=new WeakMap();angVel=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
@@ -544,11 +596,12 @@ function colliders(dt){
   const segs=[],dots=[];
   for(const o of map.items){
     if(o.type==='finish'||o.type==='pipe')continue;
-    const g=geom(o),moving=o.type==='spinner'||o.type==='spikes'||o.type==='pump',prev=moving?geom(o,dt):g;
-    const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump';
+    const g=geom(o),moving=o.type==='spinner'||o.type==='spikes'||o.type==='pump'||o.type==='seesaw'||o.type==='flipper',prev=moving?geom(o,dt):g;
+    const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump',
+      e=o.type==='spring'?PHYS.springRest:o.type==='domino'?PHYS.dominoRest:PHYS.wallRest;
     g.lines.forEach((l,i)=>{const w=l.map(p=>toWorld(o,p)),q=moving?prev.lines[i].map(p=>toWorld(o,p)):w;
       for(let j=1;j<w.length;j++){const a=w[j-1],b=w[j],r=o.thick/2;
-        segs.push({a,b,r,belt,soft:soft&&i===2,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
+        segs.push({a,b,r,belt,soft:soft&&i===2,fixed:!moving,e,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
           x0:Math.min(a[0],b[0])-r-R,x1:Math.max(a[0],b[0])+r+R,y0:Math.min(a[1],b[1])-r-R,y1:Math.max(a[1],b[1])+r+R})}});
     for(const d of g.dots){const [x,y]=toWorld(o,d);dots.push([x,y,d[2]])}
   }
@@ -557,7 +610,17 @@ function colliders(dt){
 function bounce(m,nx,ny,depth,svx,svy,e){
   m.x+=nx*depth;m.y+=ny*depth;
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
-  if(vn<0){const j=-(1+(vn<-60?e:0))*vn;m.vx+=j*nx;m.vy+=j*ny}
+  if(vn<0){
+    // velocity-dependent restitution: softer at very low speeds, full e once moving
+    const rest = vn > -25 ? e * 0.35 : (vn > -90 ? e * 0.75 : e);
+    const j = -(1 + rest) * vn;
+    m.vx += j * nx; m.vy += j * ny;
+    // light friction along the surface so marbles don't slide forever on flat walls
+    const tx = -ny, ty = nx;
+    const vt = (m.vx - svx) * tx + (m.vy - svy) * ty;
+    const friction = Math.min(Math.abs(vt), 28) * Math.sign(vt) * 0.08;
+    m.vx -= friction * tx; m.vy -= friction * ty;
+  }
 }
 /* a marble that gets crushed, or forced through a wall, pops instead of phasing through */
 let rings=[];
@@ -595,9 +658,25 @@ function step(dt){
       m.pipe=null}
     const tube=tubes.find(t=>Math.hypot(m.x-t.pts[0][0],m.y-t.pts[0][1])<R+11);
     if(tube){m.pipe={o:tube.o,s:0};continue}
-    m.vy+=700*dt;m.vx*=.9995;
-    const sp=Math.hypot(m.vx,m.vy);if(sp>TOPSPEED){m.vx*=TOPSPEED/sp;m.vy*=TOPSPEED/sp}
-    m.x+=m.vx*dt;m.y+=m.vy*dt;
+    m.vy += PHYS.gravity * dt;
+    m.vx *= PHYS.drag;
+    // magnets: inverse-square pull, stronger near the poles / open side
+    for(const o of map.items)if(o.type==='magnet'){
+      const [lx,ly]=toLocal(o,m.x,m.y),d=Math.hypot(lx,ly);
+      const maxR = o.w * PHYS.magnetMaxFactor;
+      if(d > PHYS.magnetMin && d < maxR){
+        // bias pull toward the open mouth (bottom of the U in local space)
+        const bias = 1 + Math.max(0, ly / (o.h * 0.6));
+        const f = (PHYS.magnetStrength * bias) / (d * d) * dt;
+        const c = Math.cos(o.rot), s = Math.sin(o.rot);
+        // world-space direction from marble to magnet center
+        m.vx += (-lx * c + ly * s) / d * f;
+        m.vy += (-lx * s - ly * c) / d * f;
+      }
+    }
+    const sp = Math.hypot(m.vx, m.vy);
+    if(sp > TOPSPEED){ m.vx *= TOPSPEED / sp; m.vy *= TOPSPEED / sp; }
+    m.x += m.vx * dt; m.y += m.vy * dt;
     const pushes=[];let crush=false;
     for(const s of segs){
       if(m.x<s.x0||m.x>s.x1||m.y<s.y0||m.y>s.y1)continue;
@@ -611,7 +690,7 @@ function step(dt){
         // buried very deep, or squeezed hard between two sides facing each other
         if(!s.soft&&(depth>R||(depth>R*.7&&pushes.some(([px,py])=>px*nx+py*ny<-.5))))crush=true;
         if(!s.soft)pushes.push([nx,ny]);
-        bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,.4);
+        bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,s.e||PHYS.wallRest);
       }
     }
     if(crush){explode(m);continue}
@@ -621,11 +700,18 @@ function step(dt){
       const top=p.left+(p.right-p.left)*(mx+p.hw)/o.w;
       if(my>top&&!o.fy){[m.x,m.y]=toWorld(o,[mx,top-o.thick/2-R]);m.vy=Math.min(m.vy,0);delete m.lx}
     }
-    for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
+    for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,PHYS.pegRest)}
     m.lx=m.x;m.ly=m.y;
     if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
     // nudge marbles that get stuck balancing on something
-    if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
+    if(!m.done && Math.hypot(m.vx,m.vy) < PHYS.stillSpeed){
+      m.still += dt;
+      if(m.still > PHYS.stillTime){
+        m.vx += ((room&&room.stash ? seeded(room.seed+room.tick*101+mi)() : Math.random()) - .5) * 140;
+        m.vy -= 70;
+        m.still = 0;
+      }
+    } else m.still = 0;
   }
   const near=marbles.filter(m=>!m.dead&&!m.pipe&&!m.wait).sort((a,b)=>a.x-b.x); // ties keep their list order
   for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++){
@@ -635,7 +721,64 @@ function step(dt){
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
     a.x-=nx*push;a.y-=ny*push;b.x+=nx*push;b.y+=ny*push;
     const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-    if(rv<0){const k=rv*.8;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
+    if(rv<0){const k=rv*PHYS.marbleRest;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
+  }
+  // seesaws & flippers — advanced angular response
+  for(const o of map.items){
+    if(o.type==='seesaw'){
+      let torque = 0;
+      const tilt = phase.get(o) || 0;
+      const I = Math.max(400, o.w * o.w * PHYS.seesawInertiaScale);
+      const c = Math.cos(tilt), s = Math.sin(tilt);
+      for(const m of marbles){
+        if(m.dead || m.wait || m.pipe) continue;
+        // world → local (piece frame), then into tilted plank frame
+        const [lx0, ly0] = toLocal(o, m.x, m.y);
+        const along = lx0 * c + ly0 * s;          // distance from pivot along plank
+        const across = -lx0 * s + ly0 * c;        // height above/below plank
+        if(Math.abs(along) < o.w/2 + R && across > -o.thick/2 - R*1.5 && across < o.thick/2 + R*2.5){
+          // gravity torque + a bit of normal force contribution
+          torque += along * PHYS.gravity * 0.012;
+          // if marble is pressing down hard, extra torque
+          if(m.vy > 30) torque += along * m.vy * 0.004;
+        }
+      }
+      let omega = angVel.get(o) || 0;
+      omega += (torque / I) * dt;
+      omega *= PHYS.seesawDamp;
+      omega = Math.max(-PHYS.seesawMaxOmega, Math.min(PHYS.seesawMaxOmega, omega));
+      let next = tilt + omega * dt;
+      // soft limit so the plank doesn't go past vertical
+      if(next > PHYS.seesawMaxTilt){ next = PHYS.seesawMaxTilt; omega *= 0.3; }
+      if(next < -PHYS.seesawMaxTilt){ next = -PHYS.seesawMaxTilt; omega *= 0.3; }
+      angVel.set(o, omega);
+      phase.set(o, next);
+    } else if(o.type==='flipper'){
+      let tilt = phase.get(o) || 0;
+      let omega = angVel.get(o) || 0;
+      // torsional spring back to rest (0)
+      omega += (-tilt * PHYS.flipperStiffness - omega * PHYS.flipperDamp) * dt;
+      // impulse when a fast marble is near the tip
+      for(const m of marbles){
+        if(m.dead || m.wait || m.pipe) continue;
+        const [lx, ly] = toLocal(o, m.x, m.y);
+        // flipper extends to the right of the pivot in local space
+        if(lx > -R && lx < o.w + R && Math.abs(ly) < o.h + R){
+          const speed = Math.hypot(m.vx, m.vy);
+          if(speed > 60){
+            // torque sign depends on which side of the arm the marble is on
+            const side = ly > 0 ? -1 : 1;
+            omega += side * speed * PHYS.flipperKick * (0.4 + lx / o.w);
+          }
+        }
+      }
+      omega = Math.max(-PHYS.flipperMaxOmega, Math.min(PHYS.flipperMaxOmega, omega));
+      let next = tilt + omega * dt;
+      if(next > PHYS.flipperMaxTilt){ next = PHYS.flipperMaxTilt; omega *= 0.2; }
+      if(next < -0.15){ next = -0.15; omega *= 0.2; } // slight negative rest allowed
+      angVel.set(o, omega);
+      phase.set(o, next);
+    }
   }
 }
 function board(){
@@ -797,7 +940,7 @@ const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 function hit(x,y){
   for(let i=map.items.length-1;i>=0;i--){const o=map.items[i],[lx,ly]=toLocal(o,x,y),p=Math.max(o.thick/2,8/view.z);
     if(Math.abs(lx)<=o.w/2+p&&Math.abs(ly)<=o.h/2+p){
-      if(['line','curve','ctrack','sbend','uturn','funnel','pipe'].includes(o.type)){
+      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','zigzag','bowl','bridge','spring','seesaw','flipper'].includes(o.type)){
         // thin shapes: pick by distance to the drawn line, so pieces nested inside stay clickable
         const near=geom(o).lines.some(l=>l.some((b,j)=>{if(!j)return false;const a=toWorld(o,l[j-1]),c=toWorld(o,b),dx=c[0]-a[0],dy=c[1]-a[1],
           t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)<o.thick/2+14/view.z}));
@@ -881,6 +1024,7 @@ const GROUPS=[
   ['🛤️ Tracks',['line','track','curve','ctrack','sbend','uturn','funnel']],
   ['💥 Obstacles',['bumper','spinner','spikes','pegs']],
   ['⚙️ Machines',['belt','pump','pipe']],
+  ['🧱 Build',['triangle','hex','star','zigzag','bowl','bridge','spring','domino','gate','magnet','seesaw','flipper']],
   ['🏁 Race',['start','finish']]
 ];
 const pickMenu=$('pickMenu');
@@ -996,6 +1140,9 @@ function props(){
   if('offset'in sel)field('Timing°','offset','range',0,360,15);
   if('drop'in sel)field('Exit drop %','drop','range',0,100,5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
+  if('points'in sel)field('Star points','points','number',4,24,1);
+  if('teeth'in sel)field('Zigzags','teeth','number',2,24,1);
+  if('turns'in sel)field('Spring turns','turns','number',2,20,1);
   if('cols'in sel){field('Columns','cols','number',1,30,1);field('Rows','rows','number',1,30,1)}
   if('count'in sel)field('Marbles','count','number',1,MAXMARBLES-marblesSet(sel),1);
   if('speed'in sel)btn(sel.dir>0?'Direction ↻':'Direction ↺',()=>{sel.dir*=-1;commit();props()});
@@ -1588,13 +1735,13 @@ function beginRace(r){
   if(room.stash)endRace();
   room.raceN=r.n;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
   map=frozen;drag=null;group=[];$('slots').hidden=true;$('code').style.display='none';$('sure').hidden=true;
-  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
+  playing=true;time=0;phase=new WeakMap();angVel=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
   document.body.classList.add('cracing');
   $('play').textContent=room.host?'■ Stop':'Race on';$('play').disabled=!room.host;$('play').classList.add('on');
   board();props();fit();showMembers();follow();
 }
 function endRace(){
-  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();
+  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();angVel=new WeakMap();
   document.body.classList.remove('cracing');
   $('play').textContent='▶ Play';$('play').disabled=!room.host;$('play').classList.remove('on');$('board').style.display='none';
   props();fit();showMembers();
@@ -1620,7 +1767,7 @@ function follow(){
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
   list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10]});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
-  phase=new WeakMap();advance(time);
+  phase=new WeakMap();angVel=new WeakMap();advance(time);
   while(room.tick<now)raceStep(); // catch back up
   board();
 }
