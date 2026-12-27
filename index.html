@@ -36,8 +36,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #home[hidden],#home [hidden]{display:none}
 #homebg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #home button,#home h1{z-index:1}
-#starter,#scratch{font-size:24px;font-weight:700;width:260px;padding:18px;border-radius:14px}
+#starter,#factory,#scratch{font-size:24px;font-weight:700;width:260px;padding:18px;border-radius:14px}
 #starter{background:#c9a7ff;border-color:#e0ccff;color:#1d0b3a}#starter:hover{background:#d8bfff}
+#factory{background:#ffb000;border-color:#ffd070;color:#2a1c00}#factory:hover{background:#ffc238}
 #scratch{background:#007bff;border-color:#4aa3ff}#scratch:hover{background:#2b92ff}
 #home h1{position:absolute;top:14%;left:12px;right:12px;color:#007bff;font-size:clamp(30px,7vw,68px);font-weight:800}
 #edit{background:#c9a7ff;border-color:#e0ccff;color:#1d0b3a;font-size:34px;font-weight:700;padding:20px 90px;border-radius:16px}
@@ -54,6 +55,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <button id="online" disabled>Online<span>Work in progress</span></button>
   <button id="coopBtn" hidden>👥 Co-op</button>
   <button id="starter" hidden>Starter Map</button>
+  <button id="factory" hidden>⚙ Factory Map</button>
   <button id="scratch" hidden>Scratch</button>
   <button id="keep" hidden>Continue my map</button>
   <button id="back" hidden>← Back</button>
@@ -263,10 +265,19 @@ const TYPES={
   spikes:   {name:'✹ Spike wheel', w:90,h:90,speed:1.5,arms:8},
   pegs:     {name:'⁙ Peg field',   w:200,h:120,cols:6,rows:4},
   start:    {name:'⚑ Marble spawn',       w:120,h:90,count:12},
-  finish:   {name:'🏁 Finish',     w:160,h:40}
+  finish:   {name:'🏁 Finish',     w:160,h:40},
+  belt:     {name:'⇄ Conveyor belt',w:280,h:34,rate:1.5},
+  pump:     {name:'⇕ Piston pump', w:80,h:120,rate:1.6,offset:0},
+  pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30}
 };
+const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
+// where the top of a pump's piston is right now (it slopes down towards the tall wall)
+function piston(o,back=0){
+  const hw=o.w/2,hh=o.h/2,u=(1-Math.cos((phase.get(o)||0)+o.offset*Math.PI/180-back*o.rate))/2,y=hh-u*o.h,rise=Math.min(o.w*.3,o.h*.25);
+  return {left:y-rise*(1-u*.4),right:y,hw,hh};
+}
 let phase=new WeakMap(); // current angle of each spinning piece
-function advance(dt){for(const o of map.items)if('speed'in o)phase.set(o,((phase.get(o)||0)+dt*o.speed*o.dir)%(Math.PI*2))}
+function advance(dt){for(const o of map.items){const w='speed'in o?o.speed*o.dir:o.rate;if(w!==undefined&&o.type!=='pipe')phase.set(o,((phase.get(o)||0)+dt*w)%(Math.PI*2*(o.type==='belt'?1000:1)))}}
 function arcPts(rx,ry,a0,a1,n=40){const p=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;p.push([Math.cos(a)*rx,Math.sin(a)*ry])}return p}
 // stretch a set of polylines so their bounding box is exactly w × h, centred on 0,0
 function fitBox(lines,w,h){
@@ -300,6 +311,16 @@ function geom(o,back=0){
       const off=r%2?.5:0; if(c+off>o.cols-1)continue;
       dots.push([-hw+5+(w-10)*(o.cols>1?(c+off)/(o.cols-1):.5),-hh+5+(h-10)*(o.rows>1?r/(o.rows-1):.5),5])}break;
     case'start': lines=[[[-hw,-hh],[-hw,hh]],[[hw,-hh],[hw,hh]]];break;
+    case'belt': { // runs round a rounded loop: along the top, down, back underneath
+      const r=Math.min(hh,hw),end=(cx,a0)=>arcPts(r,hh,a0,a0+Math.PI,10).map(([x,y])=>[x+cx,y]);
+      lines=[[[-hw+r,-hh],...end(hw-r,-Math.PI/2),...end(-hw+r,Math.PI/2),[-hw+r,-hh]]];break}
+    case'pump': { // two walls and a piston that rides up and down between them
+      const p=piston(o,back);lines=[[[-hw,-hh],[-hw,hh]],[[hw,-hh-34],[hw,hh]],[[-hw,p.left],[hw,p.right]]];break}
+    case'pipe': { // in at the bottom left, up and over, out on the right
+      const top=-hh,out=-hh+h*o.drop/100,mid=o.drop?hw*.1:-hw*.1,path=[];
+      for(let i=0;i<=16;i++){const a=Math.PI+i/16*Math.PI/2;path.push([mid+Math.cos(a)*(mid+hw),hh+Math.sin(a)*(hh-top)])}
+      for(let i=1;i<=16;i++){const a=-Math.PI/2+i/16*Math.PI/2;path.push(o.drop?[mid+Math.cos(a)*(hw-mid),out+Math.sin(a)*(out-top)]:[mid+(hw-mid)*i/16,top])}
+      lines=[path];break}
   }
   return {lines,dots};
 }
@@ -311,7 +332,7 @@ let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
 let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own map while you watch an online race
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
-  for(const k of ['arc','gap','speed','arms','cols','rows','count'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
+  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
 function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
@@ -327,7 +348,7 @@ function clean(data){
   let starts=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,100]};
+    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,100]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
     for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
@@ -358,6 +379,30 @@ function demoMap(){
     P('finish',340,1020,{w:200,h:40,color:'#ffffff'}),
     P('line',-10,545,{w:640,rot:Math.PI/2}),
     P('line',690,545,{w:640,rot:Math.PI/2})
+  ]};
+}
+
+// a looping machine: pumps lift the marbles, tubes carry them over, the belt brings them back
+function factoryMap(){
+  const P=(type,x,y,e)=>make(type,x,y,{color:'#007bff',...e});
+  const pump=(x,y,offset)=>P('pump',x,y,{offset});
+  return {bg:'#000000',items:[
+    P('start',300,165,{w:120,h:90,count:40}),
+    P('belt',305,260,{w:370,h:34,fx:true,color:'#8a8f9c'}),
+    P('line',45,250,{w:210,rot:Math.PI/2}),
+    P('pegs',110,335,{w:130,h:50,cols:5,rows:2,color:'#c5c9d1'}),
+    P('funnel',110,420,{w:150,h:90,gap:30}),
+    P('line',143,500,{w:110,rot:.42}),
+    pump(225,600,0),pump(365,505,120),pump(505,410,240),
+    // splash guards, so marbles can't hop out of the loop
+    P('line',266,478,{w:70,rot:Math.PI/2}),
+    P('line',190,335,{w:110,rot:Math.PI/2}),
+    P('line',496,210,{w:110,rot:Math.PI/2}),
+    P('line',325,420,{w:50,rot:Math.PI/2}),
+    P('line',465,325,{w:50,rot:Math.PI/2}),
+    P('pipe',301,449,{w:104,h:158,drop:25,color:'#ff9500'}),
+    P('pipe',441,354,{w:104,h:158,drop:25,color:'#ffcc00'}),
+    P('pipe',492,254,{w:90,h:158,drop:20,fx:true,color:'#ff2d2d'})
   ]};
 }
 
@@ -405,11 +450,12 @@ function exitRaceOnly(){
 function colliders(dt){
   const segs=[],dots=[];
   for(const o of map.items){
-    if(o.type==='finish')continue;
-    const g=geom(o),moving=o.type==='spinner'||o.type==='spikes',prev=moving?geom(o,dt):g;
+    if(o.type==='finish'||o.type==='pipe')continue;
+    const g=geom(o),moving=o.type==='spinner'||o.type==='spikes'||o.type==='pump',prev=moving?geom(o,dt):g;
+    const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump';
     g.lines.forEach((l,i)=>{const w=l.map(p=>toWorld(o,p)),q=moving?prev.lines[i].map(p=>toWorld(o,p)):w;
       for(let j=1;j<w.length;j++){const a=w[j-1],b=w[j],r=o.thick/2;
-        segs.push({a,b,r,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
+        segs.push({a,b,r,belt,soft:soft&&i===2,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
           x0:Math.min(a[0],b[0])-r-R,x1:Math.max(a[0],b[0])+r+R,y0:Math.min(a[1],b[1])-r-R,y1:Math.max(a[1],b[1])+r+R})}});
     for(const d of g.dots){const [x,y]=toWorld(o,d);dots.push([x,y,d[2]])}
   }
@@ -439,8 +485,22 @@ function step(dt){
   time+=dt;advance(dt);
   const {segs,dots}=colliders(dt);
   const finishes=map.items.filter(o=>o.type==='finish');
+  const tubes=map.items.filter(o=>o.type==='pipe'&&o.rate>0).map(o=>{const pts=geom(o).lines[0].map(p=>toWorld(o,p)),at=[0];
+    for(let i=1;i<pts.length;i++)at.push(at[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return{o,pts,at}});
+  const pumps=map.items.filter(o=>o.type==='pump');
   for(const [mi,m] of marbles.entries()){
     if(m.dead)continue;
+    if(m.pipe){ // riding a tube: nothing else touches it
+      const t=tubes.find(k=>k.o===m.pipe.o);
+      if(t){const len=t.at[t.at.length-1];m.pipe.s+=m.pipe.o.rate*TUBESPEED*dt;
+        let i=1;while(i<t.at.length-1&&t.at[i]<m.pipe.s)i++;
+        const a=t.pts[i-1],b=t.pts[i],seg=t.at[i]-t.at[i-1]||1,u=Math.min(1,(m.pipe.s-t.at[i-1])/seg);
+        m.x=a[0]+(b[0]-a[0])*u;m.y=a[1]+(b[1]-a[1])*u;m.still=0;
+        if(m.pipe.s>=len){const out=Math.min(160,m.pipe.o.rate*TUBESPEED);m.vx=(b[0]-a[0])/seg*out;m.vy=(b[1]-a[1])/seg*out;m.pipe=null;delete m.lx}
+        continue}
+      m.pipe=null}
+    const tube=tubes.find(t=>Math.hypot(m.x-t.pts[0][0],m.y-t.pts[0][1])<R+11);
+    if(tube){m.pipe={o:tube.o,s:0};continue}
     m.vy+=700*dt;m.vx*=.9995;
     const sp=Math.hypot(m.vx,m.vy);if(sp>900){m.vx*=900/sp;m.vy*=900/sp}
     m.x+=m.vx*dt;m.y+=m.vy*dt;
@@ -450,16 +510,23 @@ function step(dt){
       const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],t=Math.max(0,Math.min(1,((m.x-s.a[0])*dx+(m.y-s.a[1])*dy)/(dx*dx+dy*dy||1)));
       const ex=m.x-s.a[0]-dx*t,ey=m.y-s.a[1]-dy*t,d=Math.hypot(ex,ey),min=R+s.r;
       // lx,ly is where the walls last left it: going from there to the far side of a wall means it was forced through
+      if(s.belt&&d<min+.6){const l=Math.hypot(dx,dy)||1,tx=dx/l,ty=dy/l,k=(s.belt-m.vx*tx-m.vy*ty)*Math.min(1,dt*15);m.vx+=tx*k;m.vy+=ty*k}
       if(s.fixed&&m.lx!==undefined&&d<min+R&&crossed(m.lx,m.ly,m.x,m.y,s.a,s.b))crush=true;
       if(d<min&&d>1e-6){
         const nx=ex/d,ny=ey/d,depth=min-d;
         // buried very deep, or squeezed hard between two sides facing each other
-        if(depth>R||(depth>R*.7&&pushes.some(([px,py])=>px*nx+py*ny<-.5)))crush=true;
-        pushes.push([nx,ny]);
+        if(!s.soft&&(depth>R||(depth>R*.7&&pushes.some(([px,py])=>px*nx+py*ny<-.5))))crush=true;
+        if(!s.soft)pushes.push([nx,ny]);
         bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,.4);
       }
     }
     if(crush){explode(m);continue}
+    for(const o of pumps){ // a piston never lets a marble slip underneath it
+      let [x,y]=toLocal(o,m.x,m.y);const p=piston(o),mx=o.fx?-x:x,my=o.fy?-y:y;
+      if(Math.abs(mx)>=p.hw-o.thick/2||my>p.hh+R)continue;
+      const top=p.left+(p.right-p.left)*(mx+p.hw)/o.w;
+      if(my>top&&!o.fy){[m.x,m.y]=toWorld(o,[mx,top-o.thick/2-R]);m.vy=Math.min(m.vy,0);delete m.lx}
+    }
     for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
     m.lx=m.x;m.ly=m.y;
     if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
@@ -467,7 +534,7 @@ function step(dt){
     if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
   for(let i=0;i<marbles.length;i++)for(let j=i+1;j<marbles.length;j++){
-    const a=marbles[i],b=marbles[j];if(a.dead||b.dead)continue;
+    const a=marbles[i],b=marbles[j];if(a.dead||b.dead||a.pipe||b.pipe)continue;
     const dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
     if(d2>=4*R*R||d2<1e-9)continue;
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
@@ -491,6 +558,33 @@ function handles(o){
   out.push({rotate:true,p:W(0,-hh-pad-30/view.z)});
   return out;
 }
+// belts, pumps and tubes: flat machine parts, drawn the same in the editor, races and the menu
+function drawMachine(g,o){
+  const hw=o.w/2,hh=o.h/2,ph=phase.get(o)||0,sh=geom(o),path=l=>{g.beginPath();l.forEach(p=>g.lineTo(...toWorld(o,p)))};
+  const dot=(p,r,fill)=>{g.fillStyle=fill;g.beginPath();g.arc(...toWorld(o,p),r,0,TAU);g.fill()};
+  const line=(a,b,width,color)=>{g.strokeStyle=color;g.lineWidth=width;path([a,b]);g.stroke()};
+  const wheel=(c,r,a)=>{dot(c,r,'#8b8f99');dot(c,r*.72,'#565a63');
+    for(let i=0;i<4;i++){const t=a+i*TAU/4;line(c,[c[0]+Math.cos(t)*r*.7,c[1]+Math.sin(t)*r*.7],Math.max(2,r*.14),'#8b8f99')}dot(c,r*.22,'#c5c9d1')};
+  if(o.type==='belt'){
+    const r=Math.min(hh,hw);
+    wheel([-hw+r,0],r*.85,ph*BELTSPEED/r);wheel([hw-r,0],r*.85,ph*BELTSPEED/r);
+    g.strokeStyle=o.color;g.lineWidth=o.thick;path(sh.lines[0]);g.stroke();
+    g.setLineDash([3,11]);g.lineDashOffset=-(ph*BELTSPEED%14);g.strokeStyle='#ffffffaa';g.lineWidth=o.thick*.5;path(sh.lines[0]);g.stroke();g.setLineDash([]);
+  }else if(o.type==='pump'){
+    const p=piston(o),t=ph+o.offset*Math.PI/180,wc=[0,hh+58],wr=Math.min(30,hw*.8),pin=[Math.sin(t)*wr*.55,wc[1]-Math.cos(t)*wr*.55];
+    g.fillStyle='#ffffff14';path([[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]]);g.fill();
+    g.fillStyle='#5b5f68';path([[-hw+3,p.left],[hw-3,p.right],[hw-3,hh],[-hw+3,hh]]);g.fill();
+    wheel(wc,wr,t);line([0,(p.left+p.right)/2+8],pin,7,'#9ca0aa');dot(pin,5,'#c5c9d1');dot([0,(p.left+p.right)/2+8],5,'#c5c9d1');
+    g.strokeStyle=o.color;g.lineWidth=o.thick;for(const l of sh.lines){path(l);g.stroke()}
+  }else{ // tube: see-through, so you can watch the marbles go by
+    const a=g.globalAlpha;
+    g.globalAlpha=a*.3;g.strokeStyle=o.color;g.lineWidth=R*2+10;path(sh.lines[0]);g.stroke();
+    g.globalAlpha=a*.55;g.lineWidth=2;for(const d of [-(R+5),R+5]){path(offsetLine(sh.lines[0],d));g.stroke()}
+    g.globalAlpha=a;const [p,q]=sh.lines[0],L=Math.hypot(q[0]-p[0],q[1]-p[1])||1,nx=-(q[1]-p[1])/L*(R+9),ny=(q[0]-p[0])/L*(R+9);
+    line([p[0]-nx,p[1]-ny],[p[0]+nx,p[1]+ny],4,'#ffd400'); // the way in
+  }
+}
+const MACHINES=['belt','pump','pipe'];
 function draw(){
   const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
   if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
@@ -503,6 +597,7 @@ function draw(){
   for(const o of map.items){
     ctx.strokeStyle=ctx.fillStyle=o.color;ctx.lineWidth=o.thick;
     const g=geom(o);
+    if(MACHINES.includes(o.type)){drawMachine(ctx,o);continue}
     if(o.type==='finish'){
       ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.beginPath();ctx.rect(-o.w/2,-o.h/2,o.w,o.h);ctx.clip();
       const q=Math.max(8,o.h/3);
@@ -554,7 +649,7 @@ const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 function hit(x,y){
   for(let i=map.items.length-1;i>=0;i--){const o=map.items[i],[lx,ly]=toLocal(o,x,y),p=Math.max(o.thick/2,8/view.z);
     if(Math.abs(lx)<=o.w/2+p&&Math.abs(ly)<=o.h/2+p){
-      if(['line','curve','ctrack','sbend','uturn','funnel'].includes(o.type)){
+      if(['line','curve','ctrack','sbend','uturn','funnel','pipe'].includes(o.type)){
         // thin shapes: pick by distance to the drawn line, so pieces nested inside stay clickable
         const near=geom(o).lines.some(l=>l.some((b,j)=>{if(!j)return false;const a=toWorld(o,l[j-1]),c=toWorld(o,b),dx=c[0]-a[0],dy=c[1]-a[1],
           t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)<o.thick/2+14/view.z}));
@@ -682,6 +777,9 @@ function props(){
   if('arc'in sel)field('Curve°','arc','range',15,360,5);
   if('gap'in sel)field('Channel gap','gap','range',18,150,1);
   if('speed'in sel)field('Spin speed','speed','range',0,6,.5);
+  if('rate'in sel)field({belt:'Belt speed',pump:'Pump speed',pipe:'Tube speed'}[sel.type],'rate','range',0,4,.1);
+  if('offset'in sel)field('Timing°','offset','range',0,360,15);
+  if('drop'in sel)field('Exit drop %','drop','range',0,100,5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
   if('cols'in sel){field('Columns','cols','number',1,30,1);field('Rows','rows','number',1,30,1)}
   if('count'in sel)field('Marbles','count','number',1,100,1);
@@ -695,7 +793,7 @@ function fit(){
   if(!map.items.length){view={x:cv.clientWidth/2,y:cv.clientHeight/2,z:1};return}
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const o of map.items){const r=Math.hypot(o.w,o.h)/2,c=Math.abs(Math.cos(o.rot)),s=Math.abs(Math.sin(o.rot)),a=(o.w*c+o.h*s)/2,b=(o.w*s+o.h*c)/2;
-    x0=Math.min(x0,o.x-a);x1=Math.max(x1,o.x+a);y0=Math.min(y0,o.y-b);y1=Math.max(y1,o.y+b)}
+    x0=Math.min(x0,o.x-a);x1=Math.max(x1,o.x+a);y0=Math.min(y0,o.y-b);y1=Math.max(y1,o.y+b+(o.type==='pump'?95:0))}
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
@@ -725,6 +823,7 @@ function drawHome(){
   g.setTransform(dpr*z,0,0,dpr*z,dpr*(W/2-340*z),dpr*(H/2-535*z));g.lineCap=g.lineJoin='round';
   for(const o of demo.map.items){
     g.strokeStyle=g.fillStyle=o.color;g.lineWidth=o.thick;const sh=geom(o);
+    if(MACHINES.includes(o.type)){drawMachine(g,o);continue}
     if(o.type==='finish'){for(let i=0;i<10;i++)for(let j=0;j<2;j++)if((i+j)%2===0)g.fillRect(o.x-o.w/2+i*o.w/10,o.y-o.h/2+j*o.h/2,o.w/10,o.h/2);continue}
     for(const l of sh.lines){g.beginPath();l.forEach(p=>g.lineTo(...toWorld(o,p)));g.stroke()}
     if(o.type==='spikes'){g.beginPath();sh.lines[0].forEach(p=>g.lineTo(...toWorld(o,p)));g.fill()}
@@ -737,7 +836,7 @@ function drawHome(){
 // show either the first menu or the two ways to start editing
 function menu(choosing){
   for(const id of ['edit','online'])$(id).hidden=choosing;
-  for(const id of ['starter','scratch','back'])$(id).hidden=!choosing;
+  for(const id of ['starter','factory','scratch','back'])$(id).hidden=!choosing;
   // only offered when there is work of your own that a fresh start would replace
   const now=JSON.stringify(map.items),own=map.items.length&&now!==JSON.stringify(demoMap().items);
   $('keep').hidden=!(choosing&&own);
@@ -748,6 +847,7 @@ $('edit').onclick=()=>{$('admin').hidden=$('net').hidden=$('coop').hidden=true;m
 $('back').onclick=()=>menu(false);
 $('keep').onclick=openEditor;
 $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
+$('factory').onclick=()=>{$('home').hidden=true;replaceMap(factoryMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
 $('homeBtn').onclick=()=>{
   if(room){leaveRoom();$('play').disabled=false;}
@@ -1289,7 +1389,7 @@ function raceStep(){
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
   if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
-  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly])),order:JSON.stringify(order)}).catch(()=>{});
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0])),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
   room.acc+=dt;
@@ -1301,9 +1401,9 @@ function follow(){
   if(list.length!==marbles.length)return;
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
-  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined});
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
-  for(const o of map.items)if('speed'in o)phase.set(o,(time*o.speed*o.dir)%TAU);
+  phase=new WeakMap();advance(time);
   while(room.tick<now)raceStep(); // catch back up
   board();
 }
