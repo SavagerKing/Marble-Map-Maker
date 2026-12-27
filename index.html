@@ -357,16 +357,16 @@ const TYPES={
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
 /* ---- advanced physics knobs (tuned for feel) ---- */
 const PHYS = {
-  gravity: 720,          // downward accel
-  drag: 0.9992,          // horizontal air resistance per sub-step
+  gravity: 700,          // downward accel
+  drag: 0.9997,          // almost no air resistance — marbles keep sliding
   topSpeed: 1700,
-  wallRest: 0.42,        // default wall restitution (velocity-dependent boost below)
-  pegRest: 0.62,
+  wallRest: 0.45,        // default wall restitution (velocity-dependent boost below)
+  pegRest: 0.65,
   springRest: 1.35,      // spring coils launch marbles
   dominoRest: 0.68,
-  marbleRest: 0.82,      // marble-marble
-  stillSpeed: 10,        // below this, start stuck timer
-  stillTime: 1.2,
+  marbleRest: 0.85,      // marble-marble
+  stillSpeed: 6,         // only nudge when nearly stopped
+  stillTime: 2.0,        // give them longer to slide before nudge
   magnetStrength: 2600,  // force scale
   magnetMin: 18,
   magnetMaxFactor: 1.35, // max range = w * this
@@ -612,13 +612,13 @@ function bounce(m,nx,ny,depth,svx,svy,e){
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
   if(vn<0){
     // velocity-dependent restitution: softer at very low speeds, full e once moving
-    const rest = vn > -25 ? e * 0.35 : (vn > -90 ? e * 0.75 : e);
+    const rest = vn > -25 ? e * 0.4 : (vn > -90 ? e * 0.8 : e);
     const j = -(1 + rest) * vn;
     m.vx += j * nx; m.vy += j * ny;
-    // light friction along the surface so marbles don't slide forever on flat walls
+    // near-zero friction — marbles slide freely along walls and tracks
     const tx = -ny, ty = nx;
     const vt = (m.vx - svx) * tx + (m.vy - svy) * ty;
-    const friction = Math.min(Math.abs(vt), 28) * Math.sign(vt) * 0.08;
+    const friction = Math.min(Math.abs(vt), 12) * Math.sign(vt) * 0.012;
     m.vx -= friction * tx; m.vy -= friction * ty;
   }
 }
