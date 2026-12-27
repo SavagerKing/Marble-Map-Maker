@@ -345,10 +345,10 @@ function redo(){if(room||!future.length)return;hist.push(last);restore(future.po
 function clean(data){
   if(!data||!Array.isArray(data.items))throw new Error('bad');
   const hex=(c,d)=>/^#[0-9a-f]{6}$/i.test(c)?c:d, num=(v,a,b,d)=>Number.isFinite(+v)?Math.min(b,Math.max(a,+v)):d;
-  let starts=0;
+  let starts=0,total=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,100]};
+    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
     for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
@@ -358,6 +358,8 @@ function clean(data){
     return o}).filter(o=>{
       if(o.type!=='start')return true;
       if(starts>=5)return false;
+      if(total>=500)return false;
+      o.count=Math.min(o.count,500-total);total+=o.count;
       starts++;
       return true;
     });
@@ -407,19 +409,35 @@ function factoryMap(){
 }
 
 /* ---------- simulation ---------- */
+const MAXMARBLES=500;
+const marblesSet=except=>map.items.reduce((n,o)=>n+(o.type==='start'&&o!==except?o.count:0),0);
+const across=o=>Math.max(1,Math.floor((o.w-o.thick)/(R*2+2))), tall=o=>Math.max(1,Math.floor(o.h/(R*2+2)));
 function spawn(random=Math.random){
   const marbles=[],list=map.items.filter(o=>o.type==='start');let n=0;
-  // one marble from each spawn in turn, so a big spawn can't use up all 100 and leave the others empty
-  for(let i=0;marbles.length<100&&list.some(o=>i<o.count);i++)for(const o of list){
-    if(i>=o.count||marbles.length>=100)continue;
-    const per=Math.max(1,Math.floor((o.w-o.thick)/(R*2+2)));
-    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
-    marbles.push({x,y,vx:(random()-.5)*20,vy:0,color:MARBLES[n++%MARBLES.length],done:false,still:0});
+  // one marble from each spawn in turn, so the colours mix
+  for(let i=0;marbles.length<MAXMARBLES&&list.some(o=>i<o.count);i++)for(const o of list){
+    if(i>=o.count||marbles.length>=MAXMARBLES)continue;
+    const per=across(o),wait=i>=per*tall(o),jitter=random();
+    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+jitter,o.h/2-R-(wait?0:Math.floor(i/per))*(R*2+2)]);
+    const m={x,y,vx:(random()-.5)*20,vy:0,color:MARBLES[n++%MARBLES.length],done:false,still:0};
+    if(wait){m.wait=true;m.from=o;m.col=i%per;m.jitter=jitter}
+    marbles.push(m);
   }
   return marbles;
 }
+// let queued marbles in at the top of their spawn, wherever there is a free spot
+function release(){
+  const taken=new Set();
+  for(const m of marbles){
+    if(!m.wait)continue;const o=m.from,key=map.items.indexOf(o)+':'+m.col;
+    if(taken.has(key))continue;taken.add(key);
+    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+m.col*(R*2+2)+m.jitter,-o.h/2+R]);
+    if(!marbles.some(k=>!k.wait&&!k.dead&&!k.pipe&&Math.abs(k.x-x)<R*2&&Math.abs(k.y-y)<R*2)){m.x=x;m.y=y;m.wait=false}
+  }
+}
+let ticks=0;
 function startRace(){
-  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn();
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
@@ -483,13 +501,14 @@ function drawRings(g){
 }
 function step(dt){
   time+=dt;advance(dt);
+  if((room&&room.stash?room.tick:++ticks)%12===0)release();
   const {segs,dots}=colliders(dt);
   const finishes=map.items.filter(o=>o.type==='finish');
   const tubes=map.items.filter(o=>o.type==='pipe'&&o.rate>0).map(o=>{const pts=geom(o).lines[0].map(p=>toWorld(o,p)),at=[0];
     for(let i=1;i<pts.length;i++)at.push(at[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return{o,pts,at}});
   const pumps=map.items.filter(o=>o.type==='pump');
   for(const [mi,m] of marbles.entries()){
-    if(m.dead)continue;
+    if(m.dead||m.wait)continue;
     if(m.pipe){ // riding a tube: nothing else touches it
       const t=tubes.find(k=>k.o===m.pipe.o);
       if(t){const len=t.at[t.at.length-1];m.pipe.s+=m.pipe.o.rate*TUBESPEED*dt;
@@ -533,9 +552,10 @@ function step(dt){
     // nudge marbles that get stuck balancing on something
     if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
-  for(let i=0;i<marbles.length;i++)for(let j=i+1;j<marbles.length;j++){
-    const a=marbles[i],b=marbles[j];if(a.dead||b.dead||a.pipe||b.pipe)continue;
-    const dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
+  const near=marbles.filter(m=>!m.dead&&!m.pipe&&!m.wait).sort((a,b)=>a.x-b.x); // ties keep their list order
+  for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++){
+    const a=near[i],b=near[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
+    if(dx>=2*R)break;
     if(d2>=4*R*R||d2<1e-9)continue;
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
     a.x-=nx*push;a.y-=ny*push;b.x+=nx*push;b.y+=ny*push;
@@ -607,13 +627,15 @@ function draw(){
     for(const l of g.lines){ctx.beginPath();l.forEach((p,i)=>{const [x,y]=toWorld(o,p);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}
     if(o.type==='bumper'||o.type==='spikes'){ctx.beginPath();g.lines[0].forEach(p=>ctx.lineTo(...toWorld(o,p)));ctx.fill()}
     for(const d of g.dots){ctx.beginPath();ctx.arc(...toWorld(o,d),d[2],0,TAU);ctx.fill()}
-    if(o.type==='start'&&!playing){
-      const per=Math.max(1,Math.floor((o.w-o.thick)/(R*2+2)));
-      for(let i=0;i<o.count;i++){ctx.fillStyle=MARBLES[i%MARBLES.length];ctx.beginPath();
+    if(o.type==='start'){
+      const per=across(o),shown=Math.min(o.count,per*tall(o));
+      const left=playing?marbles.filter(m=>m.wait&&m.from===o).length:o.count-shown;
+      if(left){ctx.fillStyle='#fff';ctx.font='bold 14px system-ui,sans-serif';ctx.textAlign='center';ctx.fillText('+'+left+' waiting',o.x,o.y-Math.hypot(o.w,o.h)/2-6)}
+      if(!playing)for(let i=0;i<shown;i++){ctx.fillStyle=MARBLES[i%MARBLES.length];ctx.beginPath();
         ctx.arc(...toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2),o.h/2-R-Math.floor(i/per)*(R*2+2)]),R,0,TAU);ctx.fill()}
     }
   }
-  for(const m of marbles){if(m.dead)continue;ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
+  for(const m of marbles){if(m.dead||m.wait)continue;ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
   drawRings(ctx);
   if(!playing){
     ctx.strokeStyle='#ffd400';ctx.lineWidth=1.5/view.z;ctx.setLineDash([5/view.z,4/view.z]);
@@ -727,7 +749,9 @@ for(const [type,d] of Object.entries(TYPES)){
     if(type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Marble spawns allowed.');return;}
     let [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);x=sn(x);y=sn(y);
     if(type==='start')while(map.items.some(o=>o.type==='start'&&Math.abs(o.x-x)<o.w&&Math.abs(o.y-y)<o.h))x+=140;
-    sel=make(type,x,y);map.items.push(sel);commit();props();
+    const room4=MAXMARBLES-marblesSet();
+    if(type==='start'&&room4<1){alert('A map can have '+MAXMARBLES+' marbles in total.');return}
+    sel=make(type,x,y);if(type==='start')sel.count=Math.min(sel.count,room4);map.items.push(sel);commit();props();
   };
   $('pieces').append(b);
 }
@@ -736,10 +760,12 @@ function dup(){
     const startsInGroup=group.filter(o=>o.type==='start').length;
     const currentStarts=map.items.filter(o=>o.type==='start').length;
     if(currentStarts+startsInGroup>5){alert('Max 5 Marble spawns allowed.');return;}
+    if(marblesSet()+group.reduce((n,o)=>n+(o.type==='start'?o.count:0),0)>MAXMARBLES){alert('A map can have '+MAXMARBLES+' marbles in total.');return}
     group=group.map(o=>Object.assign(clone(o),{x:o.x+30,y:o.y+30}));map.items.push(...group);commit();props();return;
   }
   if(!sel)return;
   if(sel.type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Marble spawns allowed.');return;}
+  if(sel.type==='start'&&marblesSet()+sel.count>MAXMARBLES){alert('A map can have '+MAXMARBLES+' marbles in total.');return}
   sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props();
 }
 function del(){
@@ -765,7 +791,7 @@ function props(){
     const l=document.createElement('label'),i=document.createElement('input');i.type=type;
     if(type!=='color'){i.min=min;i.max=max;i.step=stp}
     i.value=type==='color'?sel[key]:Math.round(sel[key]*scale*10)/10;
-    i.oninput=()=>{if(type==='color')sel[key]=i.value;else{const v=parseFloat(i.value);if(!(v>=min&&v<=max))return;sel[key]=v/scale;if(key==='arc')roundOff(sel);if(key==='thick'&&sel.type==='line')sel.h=sel.thick;if(key==='w'&&'speed'in sel)sel.h=sel.w}};
+    i.oninput=()=>{if(type==='color')sel[key]=i.value;else{let v=parseFloat(i.value);if(key==='count'){v=Math.round(v);if(v>max){v=max;i.value=max;alert('A map can have '+MAXMARBLES+' marbles in total.')}}if(!(v>=min&&v<=max))return;sel[key]=v/scale;if(key==='arc')roundOff(sel);if(key==='thick'&&sel.type==='line')sel.h=sel.thick;if(key==='w'&&'speed'in sel)sel.h=sel.w}};
     i.onchange=commit;l.append(label,i);p.append(l)};
   const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;p.append(b)};
   field('Color','color','color');
@@ -782,7 +808,7 @@ function props(){
   if('drop'in sel)field('Exit drop %','drop','range',0,100,5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
   if('cols'in sel){field('Columns','cols','number',1,30,1);field('Rows','rows','number',1,30,1)}
-  if('count'in sel)field('Marbles','count','number',1,100,1);
+  if('count'in sel)field('Marbles','count','number',1,MAXMARBLES-marblesSet(sel),1);
   if('speed'in sel)btn(sel.dir>0?'Direction ↻':'Direction ↺',()=>{sel.dir*=-1;commit();props()});
   else{btn('Flip ↔',()=>{sel.fx=!sel.fx;commit()});btn('Flip ↕',()=>{sel.fy=!sel.fy;commit()})}
   btn('Duplicate',dup);
@@ -1389,7 +1415,7 @@ function raceStep(){
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
   if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
-  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0])),order:JSON.stringify(order)}).catch(()=>{});
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
   room.acc+=dt;
@@ -1401,7 +1427,7 @@ function follow(){
   if(list.length!==marbles.length)return;
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
-  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null});
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10]});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
   phase=new WeakMap();advance(time);
   while(room.tick<now)raceStep(); // catch back up
