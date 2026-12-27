@@ -52,6 +52,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <h1>Marble Map Maker</h1>
   <button id="edit">Edit</button>
   <button id="online" disabled>Online<span>Work in progress</span></button>
+  <button id="coopBtn" hidden>👥 Co-op</button>
   <button id="starter" hidden>Starter Map</button>
   <button id="scratch" hidden>Scratch</button>
   <button id="keep" hidden>Continue my map</button>
@@ -122,6 +123,33 @@ body.racing #top>*:not(#homeBtn){display:none!important}
   <button id="netClose">Close</button>
 </div>
 <style>
+#coop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,95vw);z-index:11;background:#191c24;border:1px solid #22c58b;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+#coop[hidden],#coopBar[hidden]{display:none}
+#coop form{display:flex;gap:6px}
+#coop input{flex:1;min-width:0;background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:8px;text-transform:uppercase;letter-spacing:3px;font-size:16px}
+#coopMake{background:#128a61;border-color:#22c58b;font-weight:700;padding:11px}
+#coopBtn{background:#128a61;border-color:#22c58b;color:#fff;font-size:20px;font-weight:700;width:200px;height:52px;border-radius:12px}
+#coopBar{position:absolute;left:8px;top:8px;max-width:min(300px,70%);background:#000c;border:1px solid #22c58b;border-radius:10px;padding:8px 10px;z-index:1;display:flex;flex-direction:column;gap:6px}
+#coopBar .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#roomCode{font-size:18px;letter-spacing:3px;user-select:all}
+#roomPeople span{display:inline-flex;gap:4px;align-items:center}
+#roomPeople i{width:11px;height:11px;border-radius:50%;border:1px solid #888}
+#roomNote{color:#9aa3b5;font-size:12px}
+#picks{display:flex;gap:4px;flex-wrap:wrap}
+#picks button{width:20px;height:20px;padding:0;border-radius:50%;border:2px solid #0006}
+#picks button.mine{border-color:#fff;box-shadow:0 0 0 2px #22c58b}
+body.cracing #picks,body.coop #undo,body.coop #redo,body.coop #speed{display:none!important}
+body.guest #demo,body.guest #clear,body.guest #codeBtn,body.guest label:has(#bg),body.guest #slots button.load{display:none!important}
+body.cracing #top>*:not(#homeBtn):not(#play):not(#fit),body.cracing #pieces,body.cracing #props{display:none!important}
+</style>
+<div id="coop" hidden>
+  <b>👥 Co-op</b>
+  <button id="coopMake">Start a room with my map</button>
+  <form id="coopJoin"><input id="coopCode" maxlength="6" placeholder="Room code" aria-label="Room code" autocomplete="off"><button>Join</button></form>
+  <div id="coopMsg" role="status"></div>
+  <button id="coopClose">Close</button>
+</div>
+<style>
 #sure{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
 #sure[hidden]{display:none}
 #sure div{background:#c81e1e;color:#fff;border:2px solid #fff;border-radius:14px;padding:22px;width:min(340px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
@@ -187,6 +215,12 @@ body.racing #top>*:not(#homeBtn){display:none!important}
 <div id="wrap">
   <canvas id="cv"></canvas>
   <div id="board"></div>
+  <div id="coopBar" hidden>
+    <div class="line">Room <b id="roomCode"></b><button id="roomCopy">Copy</button></div>
+    <div class="line" id="roomPeople"></div>
+    <div id="roomNote"></div>
+    <div id="picks"></div>
+  </div>
   <style>
   #slots{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:min(440px,96%);max-height:calc(100% - 16px);overflow:auto;background:#191c24;border:1px solid #4aa3ff;border-radius:12px;padding:12px;z-index:3;display:flex;flex-direction:column;gap:8px}
   #slots[hidden]{display:none}
@@ -279,12 +313,13 @@ let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
   for(const k of ['arc','gap','speed','arms','cols','rows','count'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
+function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
+  try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
 let last='';
 function commit(){const s=JSON.stringify(map);if(s===last)return;if(last)hist.push(last);if(hist.length>80)hist.shift();last=s;future=[];persist()}
 function restore(s){map=JSON.parse(s);last=s;sel=null;$('bg').value=map.bg;persist();props()}
-function undo(){if(!hist.length)return;future.push(last);restore(hist.pop())}
-function redo(){if(!future.length)return;hist.push(last);restore(future.pop())}
+function undo(){if(room||!hist.length)return;future.push(last);restore(hist.pop())}
+function redo(){if(room||!future.length)return;hist.push(last);restore(future.pop())}
 // accept only known piece types and sane values
 function clean(data){
   if(!data||!Array.isArray(data.items))throw new Error('bad');
@@ -327,14 +362,14 @@ function demoMap(){
 }
 
 /* ---------- simulation ---------- */
-function spawn(){
+function spawn(random=Math.random){
   const marbles=[],list=map.items.filter(o=>o.type==='start');let n=0;
   // one marble from each spawn in turn, so a big spawn can't use up all 100 and leave the others empty
   for(let i=0;marbles.length<100&&list.some(o=>i<o.count);i++)for(const o of list){
     if(i>=o.count||marbles.length>=100)continue;
     const per=Math.max(1,Math.floor((o.w-o.thick)/(R*2+2)));
-    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+Math.random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
-    marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[n++%MARBLES.length],done:false,still:0});
+    const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
+    marbles.push({x,y,vx:(random()-.5)*20,vy:0,color:MARBLES[n++%MARBLES.length],done:false,still:0});
   }
   return marbles;
 }
@@ -389,7 +424,7 @@ function step(dt){
   time+=dt;advance(dt);
   const {segs,dots}=colliders(dt);
   const finishes=map.items.filter(o=>o.type==='finish');
-  for(const m of marbles){
+  for(const [mi,m] of marbles.entries()){
     m.vy+=700*dt;m.vx*=.9995;
     const sp=Math.hypot(m.vx,m.vy);if(sp>900){m.vx*=900/sp;m.vy*=900/sp}
     m.x+=m.vx*dt;m.y+=m.vy*dt;
@@ -402,7 +437,7 @@ function step(dt){
     for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
     if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
     // nudge marbles that get stuck balancing on something
-    if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=(Math.random()-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
+    if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
   for(let i=0;i<marbles.length;i++)for(let j=i+1;j<marbles.length;j++){
     const a=marbles[i],b=marbles[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
@@ -416,7 +451,8 @@ function step(dt){
 function board(){
   const b=$('board');b.style.display='block';
   const who=raceOnly&&playerName?`<div style="margin-bottom:4px;color:#c9a7ff">${playerName}</div>`:'';
-  b.innerHTML=who+'<b>Results</b>'+order.slice(0,12).map((r,i)=>`<div>${i+1}. <i style="background:${r.c}"></i>${r.t.toFixed(1)}s</div>`).join('');
+  const winner=room&&order.find(r=>picked(r.c).length);
+  b.innerHTML=who+(winner?`<div style="color:#ffd400;font-weight:700">🏆 ${picked(winner.c).join(', ')}</div>`:'')+'<b>Results</b>'+order.slice(0,12).map((r,i)=>`<div>${i+1}. <i style="background:${r.c}"></i>${(+r.t).toFixed(1)}s ${picked(r.c).join(', ')}</div>`).join('');
 }
 
 /* ---------- drawing ---------- */
@@ -473,7 +509,8 @@ function draw(){
 let prevT=0;
 function loop(t){
   const dt=Math.min(.033,(t-prevT)/1000||0);prevT=t;
-  if(playing)for(let i=0;i<Math.round(8*raceSpeed);i++)step(dt/8||1e-4); else advance(dt);
+  if(room&&room.stash)raceFrame(dt);
+  else if(playing)for(let i=0;i<Math.round(8*raceSpeed);i++)step(dt/8||1e-4); else advance(dt);
   draw();if(!$('home').hidden){runDemo(dt);drawHome()}
   requestAnimationFrame(loop);
 }
@@ -633,7 +670,7 @@ function fit(){
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
-function replaceMap(m){if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
+function replaceMap(m){if(room&&(!room.host||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
 // the menu has its own endless race on the starter map, kept apart from yours
 const demo={map:demoMap(),marbles:[],order:[],time:0,age:0};
 demo.map.items.find(o=>o.type==='start').count=25;
@@ -674,19 +711,21 @@ function menu(choosing){
   // only offered when there is work of your own that a fresh start would replace
   const now=JSON.stringify(map.items),own=map.items.length&&now!==JSON.stringify(demoMap().items);
   $('keep').hidden=!(choosing&&own);
+  showCoopBtn();
 }
 function openEditor(){$('home').hidden=true;fit()}
-$('edit').onclick=()=>{$('admin').hidden=$('net').hidden=true;menu(true)};
+$('edit').onclick=()=>{$('admin').hidden=$('net').hidden=$('coop').hidden=true;menu(true)};
 $('back').onclick=()=>menu(false);
 $('keep').onclick=openEditor;
 $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
 $('homeBtn').onclick=()=>{
+  if(room){leaveRoom();$('play').disabled=false;}
   if(raceOnly){exitRaceOnly();}
   else if(playing)stopRace();
   $('code').style.display='none';$('slots').hidden=true;$('home').hidden=false;menu(false);
 };
-$('play').onclick=()=>{if(raceOnly)return; playing?stopRace():startRace();};
+$('play').onclick=()=>{if(raceOnly)return; if(room){if(room.host)hostRace().catch(()=>alert('Could not start the race.'));return} playing?stopRace():startRace();};
 $('undo').onclick=()=>{if(playing)stopRace();undo()};
 $('redo').onclick=()=>{if(playing)stopRace();redo()};
 $('snap').onclick=()=>{snap=!snap;$('snap').classList.toggle('on',snap)};
@@ -713,7 +752,7 @@ function applyEarly(){
 }
 function setRole(next){
   role=next;$('badge').textContent=$('roleTag').textContent=BADGE[role];$('badge').hidden=$('roleTag').hidden=role==='normal';
-  applyEarly();showPanel();updateOnline();askForName();
+  applyEarly();showPanel();updateOnline();askForName();showCoopBtn();
 }
 // names are stored as profiles/<email>; firestore.rules lets each person write only their own
 let myName=null,nameLoaded=false,names={};
@@ -831,7 +870,7 @@ async function openAdmin(){
   $('admin').hidden=false;showPanel();say('Loading…');await ready;showPanel();
   say(fb?'':window.FIREBASE_CONFIG?'Could not reach Firebase. Check your connection and config.':'Not set up yet: add your Firebase config to firebase-config.js.');
 }
-$('adminBtn').onclick=()=>{$('net').hidden=true;openAdmin()};
+$('adminBtn').onclick=()=>{$('net').hidden=$('coop').hidden=true;openAdmin()};
 $('mustForm').onsubmit=async e=>{
   e.preventDefault();const user=account,checked=moderateName($('mustInput').value);
   if(!checked.ok){$('mustErr').textContent=checked.msg;return}
@@ -942,7 +981,7 @@ function mapRow(id,m){
   return row;
 }
 $('online').onclick=()=>{
-  if(!canOnline())return;$('admin').hidden=true;$('net').hidden=false;
+  if(!canOnline())return;$('admin').hidden=$('coop').hidden=true;$('net').hidden=false;
   try{$('nick').value=$('nick').value||localStorage.getItem(NICKKEY)||''}catch(e){}
   delete $('netList').dataset.who;showNet();
   fillPick();refreshSlots().then(fillPick);
@@ -1008,7 +1047,7 @@ function showSlots(){
     info.textContent='Slot '+(i+1);small.textContent=v?v.pieces+' pieces · '+new Date(v.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Empty';info.append(small);
     const save=document.createElement('button'),load=document.createElement('button');
     save.textContent=asking===i?'Replace it?':'Save';save.disabled=busy;save.onclick=()=>saveSlot(i);
-    load.textContent='Load';load.disabled=!v||busy;load.onclick=()=>loadSlot(i);
+    load.textContent='Load';load.className='load';load.disabled=!v||busy;load.onclick=()=>loadSlot(i);
     row.append(info,save,load);box.append(row)});
 }
 async function saveSlot(i){
@@ -1046,6 +1085,198 @@ addEventListener('keydown',e=>{
   const st=e.shiftKey?GRID:2,mv={arrowleft:[-st,0],arrowright:[st,0],arrowup:[0,-st],arrowdown:[0,st]}[k];
   if(mv){e.preventDefault();for(const o of group.length?group:[sel]){o.x+=mv[0];o.y+=mv[1]}commit()}
 });
+
+/* ---------- co-op: build one map together, then watch the same race ----------
+   rooms/<code> {host,bg,race} · members/<uid> {name,pick,seen} · pieces/<id> {o,z} · live/state (the host's race, once a second) */
+let room=null, ids=new WeakMap(), zs=new WeakMap();
+const DT=1/480, CODECHARS='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const coopSay=t=>$('coopMsg').textContent=t;
+const editMap=()=>room.stash||map; // during a race, `map` is the frozen copy being raced
+const roomDoc=(...p)=>fb.doc(fb.db,'rooms',room.code,...p), roomList=n=>fb.collection(fb.db,'rooms',room.code,n);
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function showCoopBtn(){$('coopBtn').hidden=role==='normal'||!account||!$('starter').hidden;if(role==='normal'){$('coop').hidden=true;if(room)leaveRoom(true)}}
+$('coopBtn').onclick=()=>{$('admin').hidden=$('net').hidden=true;$('coop').hidden=false;coopSay('')};
+$('coopClose').onclick=()=>$('coop').hidden=true;
+let entering=false;
+async function enterRoom(make){
+  if(entering||!account||role==='normal')return;
+  if(!myName){coopSay('Pick your name first.');askForName();return}
+  const typed=$('coopCode').value.trim().toUpperCase();
+  if(!make&&!/^[A-Z2-9]{6}$/.test(typed)){coopSay('A room code is 6 letters and numbers.');return}
+  entering=true;coopSay(make?'Making your room…':'Joining…');
+  try{
+    const code=make?Array.from({length:6},()=>CODECHARS[Math.floor(Math.random()*CODECHARS.length)]).join(''):typed;
+    const ref=fb.doc(fb.db,'rooms',code);
+    let info={host:account.uid,bg:map.bg,race:0};
+    if(make)await fb.setDoc(ref,info);
+    else{const d=await fb.getDoc(ref);if(!d.exists()){coopSay('No room has that code.');entering=false;return}info=d.data()}
+    const host=info.host===account.uid;
+    ids=new WeakMap();zs=new WeakMap();
+    if(playing)stopRace();
+    room={code,host,hostUid:info.host,own:map,seen:new Map(),members:[],pick:-1,stash:null,raceN:0,unsub:[],ready:false,bg:info.bg,history:{},state:null};
+    await fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:-1,seen:fb.serverTimestamp()});
+    // the host brings their map; everyone else starts empty and receives it
+    if(!make){map={bg:info.bg,items:[]};room.seen=new Map()}
+    sel=null;group=[];hist=[];future=[];$('bg').value=map.bg;
+    document.body.classList.add('coop');document.body.classList.toggle('guest',!host);
+    $('coop').hidden=true;$('home').hidden=true;$('coopBar').hidden=false;
+    if(make)await flush(true);
+    listen();props();fit();showMembers();
+    room.beat=setInterval(()=>room&&fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:room.pick,seen:fb.serverTimestamp()}).catch(()=>{}),30000);
+    room.sync=setInterval(()=>flush().catch(()=>{}),300);
+  }catch(e){if(room)leaveRoom();coopSay('Co-op did not work. Check your Firebase rules.');$('coop').hidden=false;$('home').hidden=false}
+  entering=false;
+}
+$('coopMake').onclick=()=>enterRoom(true);
+$('coopJoin').onsubmit=e=>{e.preventDefault();enterRoom(false)};
+// send only what changed since the last time
+async function flush(first){
+  if(!room||(!room.ready&&!first))return;
+  const items=editMap().items,writes=[],here=new Set();let prev=-1;
+  for(const o of items){
+    if(!ids.has(o))ids.set(o,newId());
+    const id=ids.get(o);let z=zs.get(o);if(z===undefined||z<=prev)z=prev+1;zs.set(o,z);prev=z;here.add(id);
+    const json=JSON.stringify(o),was=room.seen.get(id);
+    if(!was||was.o!==json||was.z!==z){room.seen.set(id,{o:json,z});writes.push([id,{o:json,z}])}
+  }
+  for(const id of [...room.seen.keys()])if(!here.has(id)){room.seen.delete(id);writes.push([id,null])}
+  const bg=editMap().bg;
+  if(room.host&&bg!==room.bg){room.bg=bg;await fb.setDoc(roomDoc(),{host:room.hostUid,bg,race:room.race||0})}
+  const code=room.code;
+  for(let i=0;i<writes.length;i+=400){
+    const batch=fb.writeBatch(fb.db);
+    for(const [id,v] of writes.slice(i,i+400)){const ref=fb.doc(fb.db,'rooms',code,'pieces',id);v?batch.set(ref,v):batch.delete(ref)}
+    await batch.commit();
+  }
+}
+// pieces that changed on someone else's screen
+function receive(docs){
+  if(!room)return;
+  const target=editMap(),mine=new Map(target.items.map(o=>[ids.get(o),o])),there=new Set();
+  const held=new Set(!drag?[]:drag.mode==='group'?drag.from.map(f=>f[0]):drag.mode==='move'||drag.mode==='size'||drag.mode==='rot'?[sel]:[]);
+  let changed=false,touched=false;
+  for(const d of docs){
+    const v=d.data(),was=room.seen.get(d.id);there.add(d.id);
+    if(was&&was.o===v.o&&was.z===v.z)continue;
+    let next;try{next=clean({items:[JSON.parse(v.o)]}).items[0]}catch(e){continue}
+    if(!next)continue;
+    room.seen.set(d.id,{o:v.o,z:v.z});
+    let o=mine.get(d.id);
+    if(o){if(held.has(o))continue;const a=phase.get(o);for(const k in o)delete o[k];Object.assign(o,next);if(a!==undefined)phase.set(o,a)}
+    else{o=next;ids.set(o,d.id);target.items.push(o)}
+    zs.set(o,v.z);changed=true;if(o===sel)touched=true;
+  }
+  for(const [id,o] of mine)if(id&&room.seen.has(id)&&!there.has(id)){
+    room.seen.delete(id);target.items.splice(target.items.indexOf(o),1);changed=true;
+    if(o===sel){sel=null;touched=true}group=group.filter(g=>g!==o);
+  }
+  if(changed){
+    target.items.sort((a,b)=>(zs.get(a)??1e9)-(zs.get(b)??1e9)||String(ids.get(a)).localeCompare(String(ids.get(b))));
+    if(!playing){last=JSON.stringify(target);persist()}
+  }
+  if(touched&&!$('props').contains(document.activeElement))props();
+  if(!room.ready){room.ready=true;if(!playing)fit()}
+}
+function listen(){
+  const lost=()=>{if(room){leaveRoom();say('');coopSay('Lost the room. Check your Firebase rules.');$('home').hidden=false;$('coop').hidden=false}};
+  room.unsub.push(
+    fb.onSnapshot(roomList('pieces'),q=>receive(q.docs),lost),
+    fb.onSnapshot(roomList('members'),q=>{if(!room)return;room.members=q.docs.map(d=>({uid:d.id,...d.data()}));showMembers();if(room.stash)board()},lost),
+    fb.onSnapshot(roomDoc(),d=>{
+      if(!room||!d.exists())return;const v=d.data();room.race=v.race||0;
+      if(!room.host&&v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
+      if(room.race&&room.race.n!==room.raceN)beginRace(room.race);
+      else if(!room.race&&room.stash)endRace();
+    },lost),
+    fb.onSnapshot(roomDoc('live','state'),d=>{if(room&&!room.host&&d.exists()){room.state=d.data();follow()}},lost));
+}
+function leaveRoom(noCall){
+  if(!room)return;
+  const r=room;clearInterval(r.beat);clearInterval(r.sync);r.unsub.forEach(f=>f());
+  if(r.stash)endRace();
+  if(r.host&&r.race&&!noCall)fb.setDoc(roomDoc(),{host:r.hostUid,bg:r.bg,race:0}).catch(()=>{});
+  if(!noCall&&account)fb.deleteDoc(roomDoc('members',account.uid)).catch(()=>{});
+  room=null;
+  if(!r.host)map=r.own; // you get your own map back; the host keeps what was built
+  sel=null;group=[];hist=[];future=[];last=JSON.stringify(map);$('bg').value=map.bg;persist();
+  document.body.classList.remove('coop','guest');$('coopBar').hidden=true;props();
+}
+/* who is here, and which marble each person picked */
+const millis=t=>t?.toMillis?t.toMillis():+t||0;
+function present(){
+  const me=room.members.find(m=>m.uid===account.uid),now=millis(me?.seen);
+  return room.members.filter(m=>!now||!millis(m.seen)||now-millis(m.seen)<90000);
+}
+function showMembers(){
+  if(!room)return;
+  $('roomCode').textContent=room.code;
+  const list=$('roomPeople');list.textContent='';
+  const people=present();
+  for(const m of people){
+    const s=document.createElement('span'),dot=document.createElement('i');
+    dot.style.background=MARBLES[m.pick]||'transparent';s.append(dot,String(m.name)+(m.uid===room.hostUid?' 👑':''));list.append(s);
+  }
+  const hosted=people.some(m=>m.uid===room.hostUid);
+  $('roomNote').textContent=room.stash?'Race on!':room.host?'Press ▶ Play to start the race for everyone.':hosted?'The host starts the race. Pick your marble:':'The host is not here right now.';
+  [...$('picks').children].forEach((b,i)=>{b.classList.toggle('mine',i===room.pick);b.disabled=!!room.stash});
+  if(!room.host&&!room.stash){$('play').disabled=true}
+}
+MARBLES.forEach((c,i)=>{
+  const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Pick marble colour '+(i+1));
+  b.onclick=()=>{if(!room||room.stash)return;room.pick=i;showMembers();fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:i,seen:fb.serverTimestamp()}).catch(()=>coopSay('Could not pick.'))};
+  $('picks').append(b);
+});
+$('roomCopy').onclick=()=>navigator.clipboard.writeText(room.code).then(()=>{$('roomCopy').textContent='Copied';setTimeout(()=>$('roomCopy').textContent='Copy',1500)},()=>{});
+const picked=colour=>room?present().filter(m=>MARBLES[m.pick]===colour).map(m=>String(m.name)):[];
+/* the race: every screen runs the same steps from the same random seed; the host's copy settles any difference */
+async function hostRace(){
+  if(room.race){await fb.setDoc(roomDoc(),{host:room.hostUid,bg:room.bg,race:0});return}
+  const data=JSON.stringify(map);if(data.length>200000){alert('That map is too big to race in co-op.');return}
+  await flush(true);
+  await fb.setDoc(roomDoc(),{host:room.hostUid,bg:room.bg,race:{n:Date.now(),seed:Math.floor(Math.random()*1e9),map:data}});
+}
+function seeded(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function beginRace(r){
+  let frozen;try{frozen=clean(JSON.parse(r.map))}catch(e){return}
+  if(room.stash)endRace();
+  room.raceN=r.n;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
+  map=frozen;drag=null;group=[];$('slots').hidden=true;$('code').style.display='none';$('sure').hidden=true;
+  playing=true;time=0;phase=new WeakMap();order=[];sel=null;marbles=spawn(seeded(r.seed));
+  document.body.classList.add('cracing');
+  $('play').textContent=room.host?'■ Stop':'Race on';$('play').disabled=!room.host;$('play').classList.add('on');
+  board();props();fit();showMembers();follow();
+}
+function endRace(){
+  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];phase=new WeakMap();
+  document.body.classList.remove('cracing');
+  $('play').textContent='▶ Play';$('play').disabled=!room.host;$('play').classList.remove('on');$('board').style.display='none';
+  props();fit();showMembers();
+}
+function raceStep(){
+  room.tick++;step(DT);
+  if(room.tick%480)return;
+  if(!room.host){room.history[room.tick]=marbles.map(m=>[m.x,m.y]);delete room.history[room.tick-480*10];return}
+  // stop sending once everyone has finished, or after 3 minutes
+  if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
+  if(marbles.every(m=>m.done))room.sentAll=room.raceN;
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still])),order:JSON.stringify(order)}).catch(()=>{});
+}
+function raceFrame(dt){
+  room.acc+=dt;
+  while(room.acc>=DT){room.acc-=DT;raceStep()}
+}
+function follow(){
+  const s=room.state;if(!s||!room.stash||s.n!==room.raceN)return;
+  let list,done;try{list=JSON.parse(s.m);done=JSON.parse(s.order)}catch(e){return}
+  if(list.length!==marbles.length)return;
+  const now=room.tick,mine=room.history[s.tick];
+  if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5]});
+  order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
+  for(const o of map.items)if('speed'in o)phase.set(o,(time*o.speed*o.dir)%TAU);
+  while(room.tick<now)raceStep(); // catch back up
+  board();
+}
 
 let saved=null;try{const s=localStorage.getItem(KEY);if(s)saved=clean(JSON.parse(s))}catch(e){}
 map=saved||demoMap();$('bg').value=map.bg;commit();props();
