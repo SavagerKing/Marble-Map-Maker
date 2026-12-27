@@ -111,7 +111,7 @@ body.racing #top>*:not(#homeBtn){display:none!important}
   <button id="netSignIn" hidden>Sign in with Google</button>
   <form id="upForm" hidden>
     <input id="mapTitle" maxlength="40" placeholder="Name your map" aria-label="Map name" required>
-    <input id="nick" maxlength="16" placeholder="Your public name (required)" aria-label="Your nickname" required>
+    <span class="namecol"><input id="nick" maxlength="16" placeholder="Your public name (required)" aria-label="Your nickname" required><small class="taken" id="nickTaken" hidden>Already used</small></span>
     <label style="display:flex;align-items:center;gap:6px;width:100%"><input type="checkbox" id="shareEmail" style="flex:none"> Show my Gmail publicly</label>
     <select id="upPick" aria-label="Which map to upload"></select>
     <button>⬆ Upload</button>
@@ -157,10 +157,13 @@ body.racing #top>*:not(#homeBtn){display:none!important}
 #mustName form{background:#191c24;border:1px solid #c9a7ff;border-radius:14px;padding:22px;width:min(360px,100%);display:flex;flex-direction:column;gap:12px;text-align:center}
 #mustName input{background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:10px;font-size:16px;text-align:center}
 #mustErr{color:#ff6b6b;min-height:18px}
+.taken{color:#ff6b6b;font-size:11px;text-align:left;align-self:flex-start;margin-top:-8px}.taken[hidden]{display:none}
+.namecol{flex:1;min-width:130px;display:flex;flex-direction:column}.namecol .taken{margin-top:3px}
 </style>
 <div id="mustName" hidden role="dialog" aria-label="Put in your name">
   <form id="mustForm"><b>Put in your name</b><span id="mustRole"></span>
     <input id="mustInput" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off">
+    <small class="taken" id="mustTaken" hidden>Already used</small>
     <div id="mustErr" role="status"></div><button>Save name</button><button type="button" id="mustOut">Sign out instead</button></form>
 </div>
 <div id="top">
@@ -719,15 +722,54 @@ function askForName(){
   $('mustName').hidden=!need;
   if(need)$('mustRole').textContent=BADGE[role]+' accounts need a name.';
 }
+const nameKey=n=>n.toLowerCase().replace(/ +/g,'');
+async function takenByOther(name){
+  const d=await fb.getDoc(fb.doc(fb.db,'usernames',nameKey(name)));
+  return d.exists()&&d.data().uid!==account.uid;
+}
+// saves the name as yours, unless someone else has it
+async function claimName(name){
+  const user=account,key=nameKey(name),ref=fb.doc(fb.db,'usernames',key);
+  const found=await fb.getDoc(ref);
+  if(found.exists()&&found.data().uid!==user.uid)return false;
+  const old=myName&&nameKey(myName)!==key?fb.doc(fb.db,'usernames',nameKey(myName)):null;
+  const oldFound=old&&await fb.getDoc(old);
+  const batch=fb.writeBatch(fb.db);
+  batch.set(fb.doc(fb.db,'profiles',user.email.toLowerCase()),{name});
+  if(!found.exists())batch.set(ref,{uid:user.uid});
+  if(oldFound&&oldFound.exists()&&oldFound.data().uid===user.uid)batch.delete(old); // free your old name
+  await batch.commit();
+  if(account===user)myName=name;
+  return true;
+}
 async function loadName(user){
   try{
     const d=await fb.getDoc(fb.doc(fb.db,'profiles',user.email.toLowerCase()));
     if(account!==user)return;
-    myName=d.exists()?d.data().name:null;nameLoaded=true;
-    if(myName)$('nick').value=myName;
+    const saved=d.exists()?d.data().name:null;myName=null;
+    if(saved){ // names saved before this update get reserved now, unless someone else got there first
+      let ok=true;
+      try{if(await takenByOther(saved))ok=false;else await claimName(saved)}catch(e){}
+      if(account!==user)return;
+      if(ok){myName=saved;$('nick').value=saved}
+      else{$('mustInput').value=saved;$('mustTaken').hidden=false}
+    }
+    nameLoaded=true;
   }catch(e){if(account===user)say('Could not load your name. Check your Firebase rules.')}
   askForName();showPanel();
 }
+// show "Already used" while typing
+function watchName(inputId,noteId){
+  let timer;
+  $(inputId).addEventListener('input',()=>{
+    clearTimeout(timer);$(noteId).hidden=true;
+    timer=setTimeout(async()=>{
+      const typed=moderateName($(inputId).value);if(!typed.ok||!account)return;
+      try{const taken=await takenByOther(typed.name);if(moderateName($(inputId).value).name===typed.name)$(noteId).hidden=!taken}catch(e){}
+    },300);
+  });
+}
+watchName('mustInput','mustTaken');watchName('nick','nickTaken');
 function showPanel(){
   const owner=role==='owner',any=role!=='normal';
   $('adminTitle').textContent=owner||role==='admin'?'Admin dashboard':any?'Early testing':'Sign in';
@@ -793,10 +835,12 @@ $('adminBtn').onclick=()=>{$('net').hidden=true;openAdmin()};
 $('mustForm').onsubmit=async e=>{
   e.preventDefault();const user=account,checked=moderateName($('mustInput').value);
   if(!checked.ok){$('mustErr').textContent=checked.msg;return}
-  try{await fb.setDoc(fb.doc(fb.db,'profiles',user.email.toLowerCase()),{name:checked.name})}
+  let ok;
+  try{ok=await claimName(checked.name)}
   catch(x){$('mustErr').textContent='Could not save. Check your Firebase rules.';return}
   if(account!==user)return;
-  myName=checked.name;$('nick').value=myName;$('mustErr').textContent='';$('mustInput').value='';askForName();showPanel();
+  $('mustTaken').hidden=ok;$('mustErr').textContent='';if(!ok)return;
+  $('nick').value=myName;$('mustInput').value='';askForName();showPanel();
 };
 $('mustOut').onclick=()=>{$('mustName').hidden=true;fb.signOut(fb.auth)};
 $('adminClose').onclick=()=>$('admin').hidden=true;
@@ -919,6 +963,8 @@ $('upForm').onsubmit=async e=>{
   if(data.length>200000){netSay('That map is too big to upload.');return}
   uploading=true;netSay('Uploading…');
   try{
+    const mine=await claimName(r.name);$('nickTaken').hidden=mine;
+    if(!mine){netSay('Pick a different name.');uploading=false;return}
     const batch=fb.writeBatch(fb.db),now=fb.serverTimestamp();
     batch.set(fb.doc(fb.db,'throttle',account.uid),{at:now});
     const doc={title,by:r.name,badge:role,uid:account.uid,map:data,pieces:chosen.items.length,at:now};
