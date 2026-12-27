@@ -298,6 +298,24 @@ input[type=range]{accent-color:#4aa3ff}
   #home #edit,#home #online,#home #coopBtn,#home #starter,#home #factory,#home #scratch,#home #keep{min-height:44px;font-size:19px;padding:6px 14px}
   #home button::after{display:none!important}}
 </style>
+<style>
+/* co-op is the small one */
+#home #coopBtn{width:auto;min-width:150px;min-height:38px;padding:7px 18px;font-size:15px;border-radius:12px;box-shadow:0 4px 0 #0008}
+#home #coopBtn::after{content:none}
+/* maps and save slots are picture tiles, like the piece dropdowns */
+#net{width:min(600px,95vw)}
+#netList,#rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+#netList:empty{display:none}
+#net #netList .map-card,#slots #rows .row{display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:0;padding:8px;text-align:center;background:linear-gradient(#2c3244,#212636);border:1px solid #3d455c;border-radius:14px;box-shadow:0 3px 0 #0007;transition:transform .12s,border-color .12s}
+#net #netList .map-card:hover,#slots #rows .row:hover{transform:translateY(-2px);border-color:#4aa3ff}
+canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/2;border-radius:9px;background:#0a0c14}
+#netList canvas.shot{cursor:pointer}
+#net #netList .map-by{font-size:22px}
+#net #netList .map-actions,#slots .pair{display:flex;gap:6px;justify-content:center;margin-top:auto;padding-top:4px}
+#net .map-actions button,#slots .pair button{flex:1}
+#slots{width:min(600px,96%)}
+#slots #rows .row span{flex:none}
+</style>
 <div id="pickMenu" hidden></div>
 <script src="firebase-config.js"></script>
 <script>
@@ -884,6 +902,26 @@ function thumb(type){
     if(type==='start')for(let i=0;i<8;i++){g.fillStyle=MARBLES[i];g.beginPath();g.arc(-30+(i%4)*20,i<4?30:12,9,0,TAU);g.fill()}}
   return c;
 }
+function mapThumb(data){
+  const c=document.createElement('canvas'),g=c.getContext('2d');c.className='shot';c.width=360;c.height=240;
+  g.fillStyle=data.bg;g.fillRect(0,0,c.width,c.height);
+  if(!data.items.length)return c;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const o of data.items){const cs=Math.abs(Math.cos(o.rot)),sn_=Math.abs(Math.sin(o.rot)),a=(o.w*cs+o.h*sn_)/2,b=(o.w*sn_+o.h*cs)/2;
+    x0=Math.min(x0,o.x-a);x1=Math.max(x1,o.x+a);y0=Math.min(y0,o.y-b);y1=Math.max(y1,o.y+b+(o.type==='pump'?pumpBase(o):0))}
+  const z=Math.min((c.width-24)/(x1-x0||1),(c.height-24)/(y1-y0||1));
+  g.translate(c.width/2-(x0+x1)/2*z,c.height/2-(y0+y1)/2*z);g.scale(z,z);g.lineCap=g.lineJoin='round';
+  for(const o of data.items){
+    g.strokeStyle=g.fillStyle=o.color;g.lineWidth=Math.max(o.thick,2/z);
+    if(MACHINES.includes(o.type)){drawMachine(g,o);continue}
+    if(o.type==='finish'){g.save();g.translate(o.x,o.y);g.rotate(o.rot);const q=o.h/2;
+      for(let i=0;i*q<o.w;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#555':'#fff';g.fillRect(-o.w/2+i*q,-o.h/2+j*q,Math.min(q,o.w-i*q),q)}g.restore();continue}
+    const sh=geom(o);for(const l of sh.lines){g.beginPath();l.forEach(p=>g.lineTo(...toWorld(o,p)));g.stroke()}
+    if(o.type==='bumper'||o.type==='spikes')g.fill();
+    for(const d of sh.dots){g.beginPath();g.arc(...toWorld(o,d),Math.max(d[2],2/z),0,TAU);g.fill()}
+  }
+  return c;
+}
 for(const [label,types] of GROUPS){
   const head=document.createElement('button');head.className='group';head.textContent=label+' ▾';
   head.setAttribute('aria-haspopup','true');head.setAttribute('aria-expanded','false');
@@ -1266,7 +1304,8 @@ function mapRow(id,m){
   const by=document.createElement('div');by.className='map-by';by.textContent=m.by||'Anonymous';
   const meta=document.createElement('div');meta.className='map-meta';
   meta.textContent=(m.email?m.email+' · ':'')+m.pieces+' pieces'+(m.badge!=='normal'&&BADGE[m.badge]?' · '+BADGE[m.badge]:'');
-  row.append(by,title,meta);
+  let shown;try{shown=mapThumb(clean(JSON.parse(m.map)))}catch(e){shown=mapThumb({bg:'#000000',items:[]})}
+  row.append(shown,by,title,meta);
   const actions=document.createElement('div');actions.className='map-actions';
   const btn=(text,f)=>{const b=document.createElement('button');b.textContent=text;b.onclick=f;actions.append(b)};
   const open=race=>{
@@ -1278,7 +1317,7 @@ function mapRow(id,m){
     };
     if(race)askRaceName(go); else go();
   };
-  btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));
+  btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));shown.onclick=()=>open(true);shown.title='Race this map';
   if(role==='owner'||m.uid===account.uid){
     let sure=false;
     btn('Delete',async e=>{if(!sure){sure=true;e.target.textContent='Really delete?';return}
@@ -1348,14 +1387,15 @@ async function refreshSlots(){
   showSlots();
 }
 function showSlots(){
-  const box=$('rows');box.textContent='';box.style.cssText='display:flex;flex-direction:column;gap:6px';
+  const box=$('rows');box.textContent='';
   slots.forEach((v,i)=>{
     const row=document.createElement('div'),info=document.createElement('span'),small=document.createElement('small');row.className='row';
+    let shot;try{shot=mapThumb(v?clean(JSON.parse(v.map)):{bg:'#0a0c14',items:[]})}catch(e){shot=mapThumb({bg:'#0a0c14',items:[]})}
     info.textContent='Slot '+(i+1);small.textContent=v?v.pieces+' pieces · '+new Date(v.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Empty';info.append(small);
     const save=document.createElement('button'),load=document.createElement('button');
     save.textContent=asking===i?'Replace it?':'Save';save.disabled=busy;save.onclick=()=>saveSlot(i);
     load.textContent='Load';load.className='load';load.disabled=!v||busy;load.onclick=()=>loadSlot(i);
-    row.append(info,save,load);box.append(row)});
+    const buttons=document.createElement('div');buttons.className='pair';buttons.append(save,load);row.append(shot,info,buttons);box.append(row)});
 }
 async function saveSlot(i){
   if(slots[i]&&asking!==i){asking=i;$('status').textContent='Slot '+(i+1)+' already has a map. Press again to replace it.';showSlots();return}
