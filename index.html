@@ -374,7 +374,7 @@ function spawn(random=Math.random){
   return marbles;
 }
 function startRace(){
-  playing=true;time=0;phase=new WeakMap();order=[];sel=null;marbles=spawn();
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
@@ -388,11 +388,11 @@ function startRace(){
 }
 function stopRace(){
   if(raceOnly)return; // cannot stop online race mode except via Home
-  playing=false;marbles=[];$('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');$('board').style.display='none';props();
+  playing=false;marbles=[];rings=[];$('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');$('board').style.display='none';props();
 }
 function exitRaceOnly(){
   document.body.classList.remove('racing');
-  raceOnly=false;playing=false;marbles=[];order=[];
+  raceOnly=false;playing=false;marbles=[];order=[];rings=[];
   if(myMap){map=myMap;myMap=null;sel=null}
   $('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');
   $('board').style.display='none';
@@ -409,7 +409,7 @@ function colliders(dt){
     const g=geom(o),moving=o.type==='spinner'||o.type==='spikes',prev=moving?geom(o,dt):g;
     g.lines.forEach((l,i)=>{const w=l.map(p=>toWorld(o,p)),q=moving?prev.lines[i].map(p=>toWorld(o,p)):w;
       for(let j=1;j<w.length;j++){const a=w[j-1],b=w[j],r=o.thick/2;
-        segs.push({a,b,r,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
+        segs.push({a,b,r,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
           x0:Math.min(a[0],b[0])-r-R,x1:Math.max(a[0],b[0])+r+R,y0:Math.min(a[1],b[1])-r-R,y1:Math.max(a[1],b[1])+r+R})}});
     for(const d of g.dots){const [x,y]=toWorld(o,d);dots.push([x,y,d[2]])}
   }
@@ -420,27 +420,55 @@ function bounce(m,nx,ny,depth,svx,svy,e){
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
   if(vn<0){const j=-(1+(vn<-60?e:0))*vn;m.vx+=j*nx;m.vy+=j*ny}
 }
+/* a marble that gets crushed, or forced through a wall, pops instead of phasing through */
+let rings=[];
+const RINGTIME=600;
+function explode(m){m.dead=true;rings.push({x:m.x,y:m.y,color:m.color,at:performance.now()})}
+// did the straight path p→q go right through the wall a–b?
+function crossed(px,py,qx,qy,a,b){
+  const side=(ax,ay,bx,by,cx,cy)=>(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+  return side(a[0],a[1],b[0],b[1],px,py)*side(a[0],a[1],b[0],b[1],qx,qy)<0&&side(px,py,qx,qy,a[0],a[1])*side(px,py,qx,qy,b[0],b[1])<0;
+}
+function drawRings(g){
+  const now=performance.now();rings=rings.filter(k=>now-k.at<RINGTIME);
+  const alpha=g.globalAlpha;
+  for(const k of rings){const u=Math.max(0,(now-k.at)/RINGTIME);g.globalAlpha=1-u*u;g.strokeStyle=k.color;g.lineWidth=3*(1-u)+1;g.beginPath();g.arc(k.x,k.y,R+u*18,0,TAU);g.stroke()}
+  g.globalAlpha=alpha;
+}
 function step(dt){
   time+=dt;advance(dt);
   const {segs,dots}=colliders(dt);
   const finishes=map.items.filter(o=>o.type==='finish');
   for(const [mi,m] of marbles.entries()){
+    if(m.dead)continue;
     m.vy+=700*dt;m.vx*=.9995;
     const sp=Math.hypot(m.vx,m.vy);if(sp>900){m.vx*=900/sp;m.vy*=900/sp}
     m.x+=m.vx*dt;m.y+=m.vy*dt;
+    const pushes=[];let crush=false;
     for(const s of segs){
       if(m.x<s.x0||m.x>s.x1||m.y<s.y0||m.y>s.y1)continue;
       const dx=s.b[0]-s.a[0],dy=s.b[1]-s.a[1],t=Math.max(0,Math.min(1,((m.x-s.a[0])*dx+(m.y-s.a[1])*dy)/(dx*dx+dy*dy||1)));
       const ex=m.x-s.a[0]-dx*t,ey=m.y-s.a[1]-dy*t,d=Math.hypot(ex,ey),min=R+s.r;
-      if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,.4);
+      // lx,ly is where the walls last left it: going from there to the far side of a wall means it was forced through
+      if(s.fixed&&m.lx!==undefined&&d<min+R&&crossed(m.lx,m.ly,m.x,m.y,s.a,s.b))crush=true;
+      if(d<min&&d>1e-6){
+        const nx=ex/d,ny=ey/d,depth=min-d;
+        // buried very deep, or squeezed hard between two sides facing each other
+        if(depth>R||(depth>R*.7&&pushes.some(([px,py])=>px*nx+py*ny<-.5)))crush=true;
+        pushes.push([nx,ny]);
+        bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,.4);
+      }
     }
+    if(crush){explode(m);continue}
     for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
+    m.lx=m.x;m.ly=m.y;
     if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
     // nudge marbles that get stuck balancing on something
     if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
   for(let i=0;i<marbles.length;i++)for(let j=i+1;j<marbles.length;j++){
-    const a=marbles[i],b=marbles[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
+    const a=marbles[i],b=marbles[j];if(a.dead||b.dead)continue;
+    const dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
     if(d2>=4*R*R||d2<1e-9)continue;
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
     a.x-=nx*push;a.y-=ny*push;b.x+=nx*push;b.y+=ny*push;
@@ -490,7 +518,8 @@ function draw(){
         ctx.arc(...toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2),o.h/2-R-Math.floor(i/per)*(R*2+2)]),R,0,TAU);ctx.fill()}
     }
   }
-  for(const m of marbles){ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
+  for(const m of marbles){if(m.dead)continue;ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
+  drawRings(ctx);
   if(!playing){
     ctx.strokeStyle='#ffd400';ctx.lineWidth=1.5/view.z;ctx.setLineDash([5/view.z,4/view.z]);
     for(const o of group){const hw=o.w/2+o.thick/2,hh=o.h/2+o.thick/2;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.strokeRect(-hw,-hh,hw*2,hh*2);ctx.restore()}
@@ -672,11 +701,11 @@ function fit(){
 }
 function replaceMap(m){if(room&&(!room.host||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
 // the menu has its own endless race on the starter map, kept apart from yours
-const demo={map:demoMap(),marbles:[],order:[],time:0,age:0};
+const demo={map:demoMap(),rings:[],marbles:[],order:[],time:0,age:0};
 demo.map.items.find(o=>o.type==='start').count=25;
 function swapWorld(){
-  const mine={map,marbles,order,time};
-  ({map,marbles,order,time}=demo);Object.assign(demo,mine);
+  const mine={map,marbles,order,time,rings};
+  ({map,marbles,order,time,rings}=demo);Object.assign(demo,mine);
 }
 function runDemo(dt){
   if(!dt)return;
@@ -684,7 +713,7 @@ function runDemo(dt){
   demo.age+=dt;
   // new batch once every marble has finished (or after 90s, in case one is stuck)
   if(!marbles.length||demo.age>90){marbles=spawn();demo.age=0;time=0;order=[]}
-  for(let i=0;i<8;i++){step(dt/8);marbles=marbles.filter(m=>!m.done&&m.y<1400)}
+  for(let i=0;i<8;i++){step(dt/8);marbles=marbles.filter(m=>!m.done&&!m.dead&&m.y<1400)}
   swapWorld();
 }
 // faded starter map with its marbles, drawn behind the menu
@@ -703,6 +732,7 @@ function drawHome(){
   }
   g.globalAlpha=.8;
   for(const m of demo.marbles){g.fillStyle=m.color;g.beginPath();g.arc(m.x,m.y,R,0,TAU);g.fill()}
+  const mine=rings;rings=demo.rings;drawRings(g);demo.rings=rings;rings=mine;
 }
 // show either the first menu or the two ways to start editing
 function menu(choosing){
@@ -1241,13 +1271,13 @@ function beginRace(r){
   if(room.stash)endRace();
   room.raceN=r.n;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
   map=frozen;drag=null;group=[];$('slots').hidden=true;$('code').style.display='none';$('sure').hidden=true;
-  playing=true;time=0;phase=new WeakMap();order=[];sel=null;marbles=spawn(seeded(r.seed));
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
   document.body.classList.add('cracing');
   $('play').textContent=room.host?'■ Stop':'Race on';$('play').disabled=!room.host;$('play').classList.add('on');
   board();props();fit();showMembers();follow();
 }
 function endRace(){
-  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];phase=new WeakMap();
+  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();
   document.body.classList.remove('cracing');
   $('play').textContent='▶ Play';$('play').disabled=!room.host;$('play').classList.remove('on');$('board').style.display='none';
   props();fit();showMembers();
@@ -1258,8 +1288,8 @@ function raceStep(){
   if(!room.host){room.history[room.tick]=marbles.map(m=>[m.x,m.y]);delete room.history[room.tick-480*10];return}
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
-  if(marbles.every(m=>m.done))room.sentAll=room.raceN;
-  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still])),order:JSON.stringify(order)}).catch(()=>{});
+  if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly])),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
   room.acc+=dt;
@@ -1271,7 +1301,7 @@ function follow(){
   if(list.length!==marbles.length)return;
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
-  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5]});
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
   for(const o of map.items)if('speed'in o)phase.set(o,(time*o.speed*o.dir)%TAU);
   while(room.tick<now)raceStep(); // catch back up
