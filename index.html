@@ -358,15 +358,15 @@ const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the sli
 /* ---- advanced physics knobs (tuned for feel) ---- */
 const PHYS = {
   gravity: 700,          // downward accel
-  drag: 0.9997,          // almost no air resistance — marbles keep sliding
-  topSpeed: 1700,
-  wallRest: 0.45,        // default wall restitution (velocity-dependent boost below)
-  pegRest: 0.65,
-  springRest: 1.35,      // spring coils launch marbles
-  dominoRest: 0.68,
-  marbleRest: 0.85,      // marble-marble
-  stillSpeed: 6,         // only nudge when nearly stopped
-  stillTime: 2.0,        // give them longer to slide before nudge
+  drag: 0.9994,          // light air drag — keeps speed without letting clusters explode
+  topSpeed: 1650,
+  wallRest: 0.40,        // default wall restitution
+  pegRest: 0.58,
+  springRest: 1.30,      // spring coils still launch
+  dominoRest: 0.65,
+  marbleRest: 0.55,      // softer marble-marble so piles settle instead of bouncing forever
+  stillSpeed: 8,
+  stillTime: 1.6,
   magnetStrength: 2600,  // force scale
   magnetMin: 18,
   magnetMaxFactor: 1.35, // max range = w * this
@@ -611,14 +611,14 @@ function bounce(m,nx,ny,depth,svx,svy,e){
   m.x+=nx*depth;m.y+=ny*depth;
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
   if(vn<0){
-    // velocity-dependent restitution: softer at very low speeds, full e once moving
-    const rest = vn > -25 ? e * 0.4 : (vn > -90 ? e * 0.8 : e);
+    // soft at low speed so piles settle; full bounce only on real hits
+    const rest = vn > -20 ? e * 0.15 : (vn > -70 ? e * 0.55 : e);
     const j = -(1 + rest) * vn;
     m.vx += j * nx; m.vy += j * ny;
-    // near-zero friction — marbles slide freely along walls and tracks
+    // moderate friction — enough to calm clusters, not enough to feel sticky
     const tx = -ny, ty = nx;
     const vt = (m.vx - svx) * tx + (m.vy - svy) * ty;
-    const friction = Math.min(Math.abs(vt), 12) * Math.sign(vt) * 0.012;
+    const friction = Math.min(Math.abs(vt), 22) * Math.sign(vt) * 0.045;
     m.vx -= friction * tx; m.vy -= friction * ty;
   }
 }
@@ -721,7 +721,14 @@ function step(dt){
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
     a.x-=nx*push;a.y-=ny*push;b.x+=nx*push;b.y+=ny*push;
     const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-    if(rv<0){const k=rv*PHYS.marbleRest;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
+    // softer bounce when relative speed is low (piles settle)
+    const rest = rv > -30 ? PHYS.marbleRest * 0.25 : PHYS.marbleRest;
+    if(rv<0){const k=rv*rest;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
+    // tangential friction between marbles — stops cluster jitter / spinning out
+    const tx=-ny, ty=nx;
+    const vt=(b.vx-a.vx)*tx+(b.vy-a.vy)*ty;
+    const f=vt*0.18;
+    a.vx+=tx*f;a.vy+=ty*f;b.vx-=tx*f;b.vy-=ty*f;
   }
   // seesaws & flippers — advanced angular response
   for(const o of map.items){
