@@ -693,19 +693,6 @@ function applyEarly(){
 function setRole(next){
   role=next;$('badge').textContent=$('roleTag').textContent=BADGE[role];$('badge').hidden=$('roleTag').hidden=role==='normal';
   applyEarly();showPanel();updateOnline();
-  if(role!=='normal'){
-    let saved=playerName;
-    try{saved=saved||localStorage.getItem(KEY+'.racer')||localStorage.getItem(KEY+'.nick')||'';}catch(e){}
-    const check=moderateName(saved);
-    if(check.ok){
-      playerName=check.name;
-    }else{
-      $('nameCancel').hidden=true;
-      askRaceName(()=>{$('nameCancel').hidden=false;});
-    }
-  }
-}
-
 }
 function showPanel(){
   const owner=role==='owner',any=role!=='normal';
@@ -820,16 +807,8 @@ function moderateName(raw){
 }
 let pendingRace=null;
 function askRaceName(onOk){
-  let saved=playerName;
-  try{saved=saved||localStorage.getItem(KEY+'.racer')||localStorage.getItem(KEY+'.nick')||'';}catch(e){}
-  const check=moderateName(saved);
-  if(check.ok && !$('nameCancel').hidden){
-    playerName=check.name;
-    if(onOk)onOk();
-    return;
-  }
   pendingRace=onOk;
-  $('raceName').value=saved;
+  $('raceName').value=playerName||localStorage.getItem(KEY+'.racer')||'';
   $('nameErr').textContent='';
   $('namePick').hidden=false;
   $('raceName').focus();
@@ -838,19 +817,13 @@ $('nameGo').onclick=()=>{
   const r=moderateName($('raceName').value);
   if(!r.ok){$('nameErr').textContent=r.msg;return;}
   playerName=r.name;
-  try{
-    localStorage.setItem(KEY+'.racer',playerName);
-    localStorage.setItem(KEY+'.nick',playerName);
-  }catch(e){}
-  $('nameCancel').hidden=false;
+  try{localStorage.setItem(KEY+'.racer',playerName)}catch(e){}
   $('namePick').hidden=true;
   if(pendingRace)pendingRace();
   pendingRace=null;
 };
-$('nameCancel').onclick=()=>{if($('nameCancel').hidden)return;$('namePick').hidden=true;pendingRace=null};
+$('nameCancel').onclick=()=>{$('namePick').hidden=true;pendingRace=null};
 $('raceName').onkeydown=e=>{if(e.key==='Enter')$('nameGo').click()};
-
-
 
 function mapRow(id,m){
   const row=document.createElement('div');row.className='map-card';
