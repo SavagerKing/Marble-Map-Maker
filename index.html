@@ -140,9 +140,8 @@ body.racing #top>*:not(#homeBtn){display:none!important}
 #picks{display:flex;gap:4px;flex-wrap:wrap}
 #picks button{width:20px;height:20px;padding:0;border-radius:50%;border:2px solid #0006}
 #picks button.mine{border-color:#fff;box-shadow:0 0 0 2px #22c58b}
-body.cracing #picks,body.coop #speed{display:none!important}
+body.cracing #picks,body.coop #undo,body.coop #redo,body.coop #speed{display:none!important}
 body.guest #demo,body.guest #clear,body.guest #codeBtn,body.guest label:has(#bg),body.guest #slots button.load{display:none!important}
-body.coop #undo,body.coop #redo{display:inline-block!important}
 body.cracing #top>*:not(#homeBtn):not(#play):not(#fit),body.cracing #pieces,body.cracing #props{display:none!important}
 </style>
 <div id="coop" hidden>
@@ -263,7 +262,7 @@ button.on{background:linear-gradient(#2b92ff,#0066e0);border-color:#7ec0ff}
 input[type=range]{accent-color:#4aa3ff}
 #pieces .group{min-width:130px;padding:9px 16px;font-size:14px}
 #pieces .group.open{background:linear-gradient(#2b92ff,#0066e0);border-color:#7ec0ff}
-#pickMenu{position:fixed;z-index:6;display:grid;grid-template-columns:repeat(2,128px);gap:8px;overflow:auto;padding:10px;background:#141828f2;border:1px solid #4a5580;border-radius:16px;box-shadow:0 18px 40px #000b}
+#pickMenu{position:fixed;z-index:6;display:grid;grid-template-columns:repeat(2,128px);align-content:start;gap:8px;overflow:auto;padding:10px;background:#141828f2;border:1px solid #4a5580;border-radius:16px;box-shadow:0 18px 40px #000b}
 #pickMenu[hidden]{display:none}
 #pickMenu button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;white-space:normal;font-size:12px}
 #pickMenu canvas{position:static;width:112px;height:80px;background:#0a0c14;border-radius:8px}
@@ -342,45 +341,29 @@ const TYPES={
   belt:     {name:'⇄ Conveyor belt',w:280,h:34,rate:1.5},
   pump:     {name:'⇕ Piston pump', w:80,h:100,rate:1.6,offset:0},
   pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30},
-  triangle: {name:'▲ Triangle bumper',w:100,h:90},
-  hex:      {name:'⬡ Hex bumper',w:100,h:90},
-  star:     {name:'★ Star bumper',w:100,h:100,points:10},
-  zigzag:   {name:'〰 Zigzag wall',w:220,h:90,teeth:6},
-  bowl:     {name:'⌣ Bowl',w:180,h:100},
-  bridge:   {name:'⌒ Bridge track',w:220,h:90,gap:28},
-  spring:   {name:'♨ Spring coil',w:130,h:100,turns:7},
-  domino:   {name:'▮ Domino',w:24,h:90},
-  gate:     {name:'╫ Gate',w:100,h:100},
-  magnet:   {name:'∩ Magnet',w:120,h:100},
-  seesaw:   {name:'⚖ Seesaw',w:180,h:24},
-  flipper:  {name:'╱ Pinball flipper',w:110,h:24}
+  triangle: {name:'△ Triangle',    w:120,h:100},
+  box:      {name:'▢ Box',         w:100,h:100},
+  diamond:  {name:'◇ Diamond',     w:80,h:100},
+  star:     {name:'☆ Star',        w:110,h:110},
+  ring:     {name:'◯ Ring',        w:160,h:160,gap:40},
+  cup:      {name:'∪ Cup',         w:100,h:80},
+  zigzag:   {name:'≷ Zigzag',      w:240,h:60},
+  wave:     {name:'≈ Wave',        w:260,h:50},
+  stairs:   {name:'▟ Stairs',      w:200,h:120},
+  spiral:   {name:'@ Spiral',      w:200,h:200},
+  pad:      {name:'▔ Bounce pad',  w:140,h:14,power:2},
+  slider:   {name:'↔ Moving wall', w:260,h:14,rate:1.5},
+  pendulum: {name:'⚲ Pendulum',    w:160,h:120,rate:2},
+  boost:    {name:'» Booster',     w:120,h:50,power:2},
+  fan:      {name:'≋ Fan',         w:90,h:180,power:2},
+  magnet:   {name:'U Magnet',      w:160,h:160,power:2},
+  moon:     {name:'☾ Low gravity', w:200,h:160},
+  mud:      {name:'░ Slime',       w:180,h:70,power:2},
+  portal:   {name:'◉ Portal in',   w:60,h:60},
+  exit:     {name:'◎ Portal out',  w:60,h:60}
 };
+const ZONES=['boost','fan','magnet','moon','mud','portal','exit'], MOVING=['spinner','spikes','pump','slider','pendulum'];
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
-/* ---- advanced physics knobs (tuned for feel) ---- */
-const PHYS = {
-  gravity: 700,          // downward accel
-  drag: 0.9994,          // light air drag — keeps speed without letting clusters explode
-  topSpeed: 1650,
-  wallRest: 0.40,        // default wall restitution
-  pegRest: 0.58,
-  springRest: 1.30,      // spring coils still launch
-  dominoRest: 0.65,
-  marbleRest: 0.55,      // softer marble-marble so piles settle instead of bouncing forever
-  stillSpeed: 8,
-  stillTime: 1.6,
-  magnetStrength: 2600,  // force scale
-  magnetMin: 18,
-  magnetMaxFactor: 1.35, // max range = w * this
-  seesawInertiaScale: 0.028,
-  seesawDamp: 0.972,
-  seesawMaxOmega: 3.6,
-  seesawMaxTilt: 1.05,   // ~60°
-  flipperStiffness: 14,
-  flipperDamp: 5.5,
-  flipperKick: 0.0035,
-  flipperMaxOmega: 10,
-  flipperMaxTilt: 1.05   // ~60°
-};
 // how far the crank and flywheel reach below a pump's box
 const pumpBase=o=>30+o.h*.975+22;
 // where the top of a pump's piston is right now (it slopes down towards the tall wall)
@@ -389,7 +372,6 @@ function piston(o,back=0){
   return {left:y-rise*(1-u*.4),right:y,hw,hh};
 }
 let phase=new WeakMap(); // current angle of each spinning piece
-let angVel=new WeakMap(); // angular velocity for seesaws / flippers
 function advance(dt){for(const o of map.items){const w='speed'in o?o.speed*o.dir:o.rate;if(w!==undefined&&o.type!=='pipe')phase.set(o,((phase.get(o)||0)+dt*w)%(Math.PI*2*(o.type==='belt'?1000:1)))}}
 function arcPts(rx,ry,a0,a1,n=40){const p=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;p.push([Math.cos(a)*rx,Math.sin(a)*ry])}return p}
 // stretch a set of polylines so their bounding box is exactly w × h, centred on 0,0
@@ -429,25 +411,25 @@ function geom(o,back=0){
       lines=[[[-hw+r,-hh],...end(hw-r,-Math.PI/2),...end(-hw+r,Math.PI/2),[-hw+r,-hh]]];break}
     case'pump': { // two walls and a piston that rides up and down between them
       const p=piston(o,back);lines=[[[-hw,-hh],[-hw,hh]],[[hw,-hh-34],[hw,hh]],[[-hw,p.left],[hw,p.right]]];break}
+    case'triangle': lines=[[[0,-hh],[hw,hh],[-hw,hh],[0,-hh]]];break;
+    case'box': lines=[[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh],[-hw,-hh]]];break;
+    case'diamond': lines=[[[0,-hh],[hw,0],[0,hh],[-hw,0],[0,-hh]]];break;
+    case'star': {const q=[];for(let i=0;i<=10;i++){const t=i*Math.PI/5-Math.PI/2,k=i%2?.45:1;q.push([Math.cos(t)*hw*k,Math.sin(t)*hh*k])}lines=[q];break}
+    case'ring': {const g=Math.min(2.6,o.gap/Math.max(20,hw));lines=[arcPts(hw,hh,-Math.PI/2+g/2,Math.PI*1.5-g/2,48)];break}
+    case'cup': lines=[[[-hw,-hh],[-hw*.7,hh],[hw*.7,hh],[hw,-hh]]];break;
+    case'zigzag': {const q=[];for(let i=0;i<=8;i++)q.push([-hw+w*i/8,i%2?hh:-hh]);lines=[q];break}
+    case'wave': {const q=[];for(let i=0;i<=48;i++)q.push([-hw+w*i/48,Math.sin(i/48*TAU*2)*hh]);lines=[q];break}
+    case'stairs': {const q=[[-hw,-hh]];for(let i=1;i<=5;i++)q.push([-hw+w*i/5,-hh+h*(i-1)/5],[-hw+w*i/5,-hh+h*i/5]);lines=[q];break}
+    case'spiral': {const q=[];for(let i=0;i<=90;i++){const u=i/90,t=u*TAU*2-Math.PI/2,k=1-u*.75;q.push([Math.cos(t)*hw*k,Math.sin(t)*hh*k])}lines=[q];break}
+    case'pad': lines=[[[-hw,0],[hw,0]]];break;
+    case'slider': {const len=Math.min(w*.4,120),x=Math.sin((phase.get(o)||0)-back*o.rate)*(hw-len/2);lines=[[[x-len/2,0],[x+len/2,0]]];break}
+    case'pendulum': {const t=Math.sin((phase.get(o)||0)-back*o.rate)*1.1,x=Math.sin(t)*Math.min(hw,h*.9),y=-hh+Math.cos(t)*h*.85;
+      lines=[[[0,-hh],[x,y]],arcPts(14,14,0,TAU,14).map(([px,py])=>[px+x,py+y])];break}
     case'pipe': { // in at the bottom left, up and over, out on the right
       const top=-hh,out=-hh+h*o.drop/100,mid=o.drop?hw*.1:-hw*.1,path=[];
       for(let i=0;i<=16;i++){const a=Math.PI+i/16*Math.PI/2;path.push([mid+Math.cos(a)*(mid+hw),hh+Math.sin(a)*(hh-top)])}
       for(let i=1;i<=16;i++){const a=-Math.PI/2+i/16*Math.PI/2;path.push(o.drop?[mid+Math.cos(a)*(hw-mid),out+Math.sin(a)*(out-top)]:[mid+(hw-mid)*i/16,top])}
       lines=[path];break}
-    case'triangle': lines=[[[-hw,hh],[0,-hh],[hw,hh],[-hw,hh]]];break;
-    case'hex': {const p=[];for(let i=0;i<6;i++){const a=-Math.PI/2+i*TAU/6;p.push([Math.cos(a)*hw,Math.sin(a)*hh])}p.push(p[0]);lines=[p];break}
-    case'star': {const p=[];for(let i=0;i<o.points;i++){const a=-Math.PI/2+i*TAU/o.points,r=i%2?.42:1;p.push([Math.cos(a)*hw*r,Math.sin(a)*hh*r])}p.push(p[0]);lines=[p];break}
-    case'zigzag': {const p=[];for(let i=0;i<=o.teeth*2;i++)p.push([-hw+w*i/(o.teeth*2),i%2?-hh:hh]);lines=[p];break}
-    case'bowl': lines=[arcPts(hw,hh,0,Math.PI,40)];break;
-    case'bridge': {const p=arcPts(hw,hh,-Math.PI,0,40);lines=[offsetLine(p,-o.gap/2),offsetLine(p,o.gap/2)];break}
-    case'spring': {const p=[];for(let i=0;i<=o.turns*8;i++){const u=i/(o.turns*8),a=u*o.turns*TAU;p.push([-hw+w*u,Math.sin(a)*hh])}lines=[p];break}
-    case'domino': lines=[[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh],[-hw,-hh]]];break;
-    case'gate': lines=[[[-hw,-hh],[hw,-hh]],[[-hw,hh],[hw,hh]],[[0,-hh],[0,hh]]];break;
-    case'magnet': {const p=[[-hw,-hh],[-hw,hh-hh*.35],...arcPts(hw*.65,hh*.65,Math.PI,0,32).map(([x,y])=>[x,y+hh-hh*.35]),[hw,-hh]];lines=[p];break}
-    case'seesaw': {const tilt=(phase.get(o)||0)-(angVel.get(o)||0)*back,ct=Math.cos(tilt),st=Math.sin(tilt);
-      lines=[[[-hw*ct,-hw*st],[hw*ct,hw*st]]];dots.push([0,hh+8,8]);break}
-    case'flipper': {const tilt=(phase.get(o)||0)-(angVel.get(o)||0)*back,ct=Math.cos(tilt),st=Math.sin(tilt),base=[-hw,hh*.25];
-      lines=[[base,[base[0]+hw*2*ct,base[1]+hw*2*st]]];dots.push([-hw,hh*.25,hh*.55]);break}
   }
   return {lines,dots};
 }
@@ -459,16 +441,15 @@ let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
 let raceSpeed=1, raceOnly=false, playerName='', myMap=null; // myMap: your own map while you watch an online race
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
-  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop','points','teeth','turns'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
+  for(const k of ['arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
-function isRoomOwner(){return !!(room&&(room.host||(room.coHosts&&room.coHosts.includes(account?.uid))))}
-function persist(){if(room&&!isRoomOwner())return; // only host/co-owner save the shared map locally
+function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
 let last='';
-function commit(){const s=JSON.stringify(map);if(s===last)return;if(last)hist.push(last);if(hist.length>80)hist.shift();last=s;future=[];persist();if(room)scheduleFlush()}
-function restore(s){map=JSON.parse(s);last=s;sel=null;$('bg').value=map.bg;persist();props();if(room)scheduleFlush(true)}
-function undo(){if(!hist.length)return;if(room&&room.stash)return;future.push(last);restore(hist.pop())}
-function redo(){if(!future.length)return;if(room&&room.stash)return;hist.push(last);restore(future.pop())}
+function commit(){const s=JSON.stringify(map);if(s===last)return;if(last)hist.push(last);if(hist.length>80)hist.shift();last=s;future=[];persist()}
+function restore(s){map=JSON.parse(s);last=s;sel=null;$('bg').value=map.bg;persist();props()}
+function undo(){if(room||!hist.length)return;future.push(last);restore(hist.pop())}
+function redo(){if(room||!future.length)return;hist.push(last);restore(future.pop())}
 // accept only known piece types and sane values
 function clean(data){
   if(!data||!Array.isArray(data.items))throw new Error('bad');
@@ -476,9 +457,9 @@ function clean(data){
   let starts=0,total=0;
   const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500],points:[4,24],teeth:[2,24],turns:[2,20]};
+    const lim={power:[0,5],rate:[0,4],offset:[0,360],drop:[0,100],w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,20],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,500]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
-    for(const k of ['arms','cols','rows','count','points','teeth','turns'])if(k in o)o[k]=Math.round(o[k]);
+    for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
     if('speed'in o){ // older maps used a negative speed or a flip to reverse
       const rev=(i.dir===-1)!==(+i.speed<0)!==(o.fx!==o.fy);o.dir=rev?-1:1;o.speed=Math.min(20,Math.abs(+i.speed)>=0?Math.abs(+i.speed):o.speed);o.fx=o.fy=false;o.w=o.h=Math.max(o.w,o.h)}
@@ -537,7 +518,7 @@ function factoryMap(){
 }
 
 /* ---------- simulation ---------- */
-const MAXMARBLES=500, TOPSPEED=PHYS.topSpeed;
+const MAXMARBLES=500, TOPSPEED=1600;
 const marblesSet=except=>map.items.reduce((n,o)=>n+(o.type==='start'&&o!==except?o.count:0),0);
 const across=o=>Math.max(1,Math.floor((o.w-o.thick)/(R*2+2))), tall=o=>Math.max(1,Math.floor(o.h/(R*2+2)));
 function spawn(random=Math.random){
@@ -566,7 +547,7 @@ function release(){
 let ticks=0;
 function startRace(){
   closeMenu();soloTime=0;
-  playing=true;time=0;phase=new WeakMap();angVel=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
     // hide most toolbar controls in online race mode
@@ -597,13 +578,12 @@ function exitRaceOnly(){
 function colliders(dt){
   const segs=[],dots=[];
   for(const o of map.items){
-    if(o.type==='finish'||o.type==='pipe')continue;
-    const g=geom(o),moving=o.type==='spinner'||o.type==='spikes'||o.type==='pump'||o.type==='seesaw'||o.type==='flipper',prev=moving?geom(o,dt):g;
-    const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump',
-      e=o.type==='spring'?PHYS.springRest:o.type==='domino'?PHYS.dominoRest:PHYS.wallRest;
+    if(o.type==='finish'||o.type==='pipe'||ZONES.includes(o.type))continue;
+    const g=geom(o),moving=MOVING.includes(o.type),prev=moving?geom(o,dt):g;
+    const belt=o.type==='belt'?o.rate*BELTSPEED:0,soft=o.type==='pump';
     g.lines.forEach((l,i)=>{const w=l.map(p=>toWorld(o,p)),q=moving?prev.lines[i].map(p=>toWorld(o,p)):w;
       for(let j=1;j<w.length;j++){const a=w[j-1],b=w[j],r=o.thick/2;
-        segs.push({a,b,r,belt,soft:soft&&i===2,fixed:!moving,e,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
+        segs.push({a,b,r,belt,e:o.type==='pad'?.6+o.power*.25:.4,soft:soft&&i===2,fixed:!moving,va:[(a[0]-q[j-1][0])/dt,(a[1]-q[j-1][1])/dt],vb:[(b[0]-q[j][0])/dt,(b[1]-q[j][1])/dt],
           x0:Math.min(a[0],b[0])-r-R,x1:Math.max(a[0],b[0])+r+R,y0:Math.min(a[1],b[1])-r-R,y1:Math.max(a[1],b[1])+r+R})}});
     for(const d of g.dots){const [x,y]=toWorld(o,d);dots.push([x,y,d[2]])}
   }
@@ -612,17 +592,7 @@ function colliders(dt){
 function bounce(m,nx,ny,depth,svx,svy,e){
   m.x+=nx*depth;m.y+=ny*depth;
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
-  if(vn<0){
-    // soft at low speed so piles settle; full bounce only on real hits
-    const rest = vn > -20 ? e * 0.15 : (vn > -70 ? e * 0.55 : e);
-    const j = -(1 + rest) * vn;
-    m.vx += j * nx; m.vy += j * ny;
-    // moderate friction — enough to calm clusters, not enough to feel sticky
-    const tx = -ny, ty = nx;
-    const vt = (m.vx - svx) * tx + (m.vy - svy) * ty;
-    const friction = Math.min(Math.abs(vt), 22) * Math.sign(vt) * 0.045;
-    m.vx -= friction * tx; m.vy -= friction * ty;
-  }
+  if(vn<0){const j=-(1+(vn<-60?e:0))*vn;m.vx+=j*nx;m.vy+=j*ny}
 }
 /* a marble that gets crushed, or forced through a wall, pops instead of phasing through */
 let rings=[];
@@ -647,6 +617,7 @@ function step(dt){
   const tubes=map.items.filter(o=>o.type==='pipe'&&o.rate>0).map(o=>{const pts=geom(o).lines[0].map(p=>toWorld(o,p)),at=[0];
     for(let i=1;i<pts.length;i++)at.push(at[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return{o,pts,at}});
   const pumps=map.items.filter(o=>o.type==='pump');
+  const zones=map.items.filter(o=>ZONES.includes(o.type)&&o.type!=='exit'),exits=map.items.filter(o=>o.type==='exit');
   for(const [mi,m] of marbles.entries()){
     if(m.dead||m.wait)continue;
     if(m.pipe){ // riding a tube: nothing else touches it
@@ -660,25 +631,22 @@ function step(dt){
       m.pipe=null}
     const tube=tubes.find(t=>Math.hypot(m.x-t.pts[0][0],m.y-t.pts[0][1])<R+11);
     if(tube){m.pipe={o:tube.o,s:0};continue}
-    m.vy += PHYS.gravity * dt;
-    m.vx *= PHYS.drag;
-    // magnets: inverse-square pull, stronger near the poles / open side
-    for(const o of map.items)if(o.type==='magnet'){
-      const [lx,ly]=toLocal(o,m.x,m.y),d=Math.hypot(lx,ly);
-      const maxR = o.w * PHYS.magnetMaxFactor;
-      if(d > PHYS.magnetMin && d < maxR){
-        // bias pull toward the open mouth (bottom of the U in local space)
-        const bias = 1 + Math.max(0, ly / (o.h * 0.6));
-        const f = (PHYS.magnetStrength * bias) / (d * d) * dt;
-        const c = Math.cos(o.rot), s = Math.sin(o.rot);
-        // world-space direction from marble to magnet center
-        m.vx += (-lx * c + ly * s) / d * f;
-        m.vy += (-lx * s - ly * c) / d * f;
-      }
+    let gravity=700;
+    for(const z of zones){
+      const [lx,ly]=toLocal(z,m.x,m.y);if(Math.abs(lx)>z.w/2||Math.abs(ly)>z.h/2)continue;
+      const cs=Math.cos(z.rot),sn_=Math.sin(z.rot);
+      if(z.type==='boost'){const d=z.fx?-1:1,k=z.power*900*dt*d;m.vx+=cs*k;m.vy+=sn_*k}
+      else if(z.type==='fan'){const d=z.fy?-1:1,k=(700+z.power*350)*dt*d;m.vx+=sn_*k;m.vy-=cs*k}
+      else if(z.type==='magnet'){const dx=z.x-m.x,dy=z.y-m.y,l=Math.hypot(dx,dy)||1,k=z.power*600*dt;m.vx+=dx/l*k;m.vy+=dy/l*k}
+      else if(z.type==='moon')gravity=180;
+      else if(z.type==='mud'){const k=Math.max(0,1-z.power*2*dt);m.vx*=k;m.vy*=k}
+      else if(z.type==='portal'&&exits.length&&!(m.cool>time)&&Math.hypot(lx,ly)<z.w/2){
+        const out=exits.find(x=>x.color===z.color)||exits[0],turn=out.rot-z.rot,a=Math.cos(turn),b=Math.sin(turn),vx=m.vx;
+        m.x=out.x;m.y=out.y;m.vx=vx*a-m.vy*b;m.vy=vx*b+m.vy*a;m.cool=time+.4;delete m.lx}
     }
-    const sp = Math.hypot(m.vx, m.vy);
-    if(sp > TOPSPEED){ m.vx *= TOPSPEED / sp; m.vy *= TOPSPEED / sp; }
-    m.x += m.vx * dt; m.y += m.vy * dt;
+    m.vy+=gravity*dt;m.vx*=.9995;
+    const sp=Math.hypot(m.vx,m.vy);if(sp>TOPSPEED){m.vx*=TOPSPEED/sp;m.vy*=TOPSPEED/sp}
+    m.x+=m.vx*dt;m.y+=m.vy*dt;
     const pushes=[];let crush=false;
     for(const s of segs){
       if(m.x<s.x0||m.x>s.x1||m.y<s.y0||m.y>s.y1)continue;
@@ -692,7 +660,7 @@ function step(dt){
         // buried very deep, or squeezed hard between two sides facing each other
         if(!s.soft&&(depth>R||(depth>R*.7&&pushes.some(([px,py])=>px*nx+py*ny<-.5))))crush=true;
         if(!s.soft)pushes.push([nx,ny]);
-        bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,s.e||PHYS.wallRest);
+        bounce(m,nx,ny,depth,s.va[0]+(s.vb[0]-s.va[0])*t,s.va[1]+(s.vb[1]-s.va[1])*t,s.e);
       }
     }
     if(crush){explode(m);continue}
@@ -702,18 +670,11 @@ function step(dt){
       const top=p.left+(p.right-p.left)*(mx+p.hw)/o.w;
       if(my>top&&!o.fy){[m.x,m.y]=toWorld(o,[mx,top-o.thick/2-R]);m.vy=Math.min(m.vy,0);delete m.lx}
     }
-    for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,PHYS.pegRest)}
+    for(const [x,y,r] of dots){const ex=m.x-x,ey=m.y-y,d=Math.hypot(ex,ey),min=R+r;if(d<min&&d>1e-6)bounce(m,ex/d,ey/d,min-d,0,0,.6)}
     m.lx=m.x;m.ly=m.y;
     if(!m.done)for(const f of finishes){const [x,y]=toLocal(f,m.x,m.y);if(Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board();break}}
     // nudge marbles that get stuck balancing on something
-    if(!m.done && Math.hypot(m.vx,m.vy) < PHYS.stillSpeed){
-      m.still += dt;
-      if(m.still > PHYS.stillTime){
-        m.vx += ((room&&room.stash ? seeded(room.seed+room.tick*101+mi)() : Math.random()) - .5) * 140;
-        m.vy -= 70;
-        m.still = 0;
-      }
-    } else m.still = 0;
+    if(!m.done&&Math.hypot(m.vx,m.vy)<12){m.still+=dt;if(m.still>1.5){m.vx+=((room&&room.stash?seeded(room.seed+room.tick*101+mi)():Math.random())-.5)*160;m.vy-=80;m.still=0}}else m.still=0;
   }
   const near=marbles.filter(m=>!m.dead&&!m.pipe&&!m.wait).sort((a,b)=>a.x-b.x); // ties keep their list order
   for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++){
@@ -723,71 +684,7 @@ function step(dt){
     const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,push=(2*R-d)/2;
     a.x-=nx*push;a.y-=ny*push;b.x+=nx*push;b.y+=ny*push;
     const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-    // softer bounce when relative speed is low (piles settle)
-    const rest = rv > -30 ? PHYS.marbleRest * 0.25 : PHYS.marbleRest;
-    if(rv<0){const k=rv*rest;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
-    // tangential friction between marbles — stops cluster jitter / spinning out
-    const tx=-ny, ty=nx;
-    const vt=(b.vx-a.vx)*tx+(b.vy-a.vy)*ty;
-    const f=vt*0.18;
-    a.vx+=tx*f;a.vy+=ty*f;b.vx-=tx*f;b.vy-=ty*f;
-  }
-  // seesaws & flippers — advanced angular response
-  for(const o of map.items){
-    if(o.type==='seesaw'){
-      let torque = 0;
-      const tilt = phase.get(o) || 0;
-      const I = Math.max(400, o.w * o.w * PHYS.seesawInertiaScale);
-      const c = Math.cos(tilt), s = Math.sin(tilt);
-      for(const m of marbles){
-        if(m.dead || m.wait || m.pipe) continue;
-        // world → local (piece frame), then into tilted plank frame
-        const [lx0, ly0] = toLocal(o, m.x, m.y);
-        const along = lx0 * c + ly0 * s;          // distance from pivot along plank
-        const across = -lx0 * s + ly0 * c;        // height above/below plank
-        if(Math.abs(along) < o.w/2 + R && across > -o.thick/2 - R*1.5 && across < o.thick/2 + R*2.5){
-          // gravity torque + a bit of normal force contribution
-          torque += along * PHYS.gravity * 0.012;
-          // if marble is pressing down hard, extra torque
-          if(m.vy > 30) torque += along * m.vy * 0.004;
-        }
-      }
-      let omega = angVel.get(o) || 0;
-      omega += (torque / I) * dt;
-      omega *= PHYS.seesawDamp;
-      omega = Math.max(-PHYS.seesawMaxOmega, Math.min(PHYS.seesawMaxOmega, omega));
-      let next = tilt + omega * dt;
-      // soft limit so the plank doesn't go past vertical
-      if(next > PHYS.seesawMaxTilt){ next = PHYS.seesawMaxTilt; omega *= 0.3; }
-      if(next < -PHYS.seesawMaxTilt){ next = -PHYS.seesawMaxTilt; omega *= 0.3; }
-      angVel.set(o, omega);
-      phase.set(o, next);
-    } else if(o.type==='flipper'){
-      let tilt = phase.get(o) || 0;
-      let omega = angVel.get(o) || 0;
-      // torsional spring back to rest (0)
-      omega += (-tilt * PHYS.flipperStiffness - omega * PHYS.flipperDamp) * dt;
-      // impulse when a fast marble is near the tip
-      for(const m of marbles){
-        if(m.dead || m.wait || m.pipe) continue;
-        const [lx, ly] = toLocal(o, m.x, m.y);
-        // flipper extends to the right of the pivot in local space
-        if(lx > -R && lx < o.w + R && Math.abs(ly) < o.h + R){
-          const speed = Math.hypot(m.vx, m.vy);
-          if(speed > 60){
-            // torque sign depends on which side of the arm the marble is on
-            const side = ly > 0 ? -1 : 1;
-            omega += side * speed * PHYS.flipperKick * (0.4 + lx / o.w);
-          }
-        }
-      }
-      omega = Math.max(-PHYS.flipperMaxOmega, Math.min(PHYS.flipperMaxOmega, omega));
-      let next = tilt + omega * dt;
-      if(next > PHYS.flipperMaxTilt){ next = PHYS.flipperMaxTilt; omega *= 0.2; }
-      if(next < -0.15){ next = -0.15; omega *= 0.2; } // slight negative rest allowed
-      angVel.set(o, omega);
-      phase.set(o, next);
-    }
+    if(rv<0){const k=rv*.8;a.vx+=nx*k;a.vy+=ny*k;b.vx-=nx*k;b.vy-=ny*k}
   }
 }
 function board(){
@@ -812,7 +709,26 @@ function drawMachine(g,o){
   const line=(a,b,width,color)=>{g.strokeStyle=color;g.lineWidth=width;path([a,b]);g.stroke()};
   const wheel=(c,r,a)=>{dot(c,r,'#8b8f99');dot(c,r*.72,'#565a63');
     for(let i=0;i<4;i++){const t=a+i*TAU/4;line(c,[c[0]+Math.cos(t)*r*.7,c[1]+Math.sin(t)*r*.7],Math.max(2,r*.14),'#8b8f99')}dot(c,r*.22,'#c5c9d1')};
-  if(o.type==='belt'){
+  if(ZONES.includes(o.type)){
+    const a=g.globalAlpha,t=performance.now()/1000,rad=Math.min(hw,hh);
+    g.save();g.translate(o.x,o.y);g.rotate(o.rot);g.scale(o.fx?-1:1,o.fy?-1:1);
+    g.fillStyle=g.strokeStyle=o.color;g.lineWidth=3;
+    const circle=(x,y,r)=>{g.beginPath();g.arc(x,y,Math.max(1,r),0,TAU)};
+    const chev=(x,y,dx,dy)=>{g.beginPath();g.moveTo(x-dx*7-dy*9,y-dy*7+dx*9);g.lineTo(x+dx*7,y+dy*7);g.lineTo(x-dx*7+dy*9,y-dy*7-dx*9);g.stroke()};
+    if(o.type==='portal'||o.type==='exit'){
+      const spin=(o.type==='portal'?1:-1)*t*4;g.globalAlpha=a*.25;circle(0,0,hw);g.fill();g.globalAlpha=a;
+      for(let i=0;i<3;i++){g.beginPath();g.arc(0,0,hw*(1-i*.27),spin*(1+i*.4),spin*(1+i*.4)+4);g.stroke()}
+      circle(0,0,o.type==='portal'?4:7);o.type==='portal'?g.fill():g.stroke();
+    }else{
+      g.globalAlpha=a*.16;g.fillRect(-hw,-hh,o.w,o.h);g.globalAlpha=a*.7;g.setLineDash([6,6]);g.strokeRect(-hw,-hh,o.w,o.h);g.setLineDash([]);
+      if(o.type==='boost')for(let x=-hw+14+(t*60*o.power)%28;x<hw-8;x+=28)chev(x,0,1,0);
+      else if(o.type==='fan'){for(let y=hh-14-(t*50*o.power)%36;y>-hh+8;y-=36)chev(0,y,0,-1);g.fillRect(-hw,hh-8,o.w,8)}
+      else if(o.type==='magnet'){for(let i=0;i<3;i++){circle(0,0,rad*(1-((t*.6+i/3)%1)));g.stroke()}circle(0,0,9);g.fill()}
+      else if(o.type==='moon')for(let i=0;i<14;i++){circle(((i*73)%97/97-.5)*o.w*.9,(((i*41)%89/89-t*.05*(1+i%3))%1+1)%1*o.h*.9-hh*.9,1.5+i%3);g.fill()}
+      else for(let i=0;i<10;i++){circle(((i*67)%97/97-.5)*o.w*.85,((i*31)%89/89-.5)*o.h*.7,4+(i%4)*2+Math.sin(t*2+i));g.fill()}
+    }
+    g.restore();
+  }else if(o.type==='belt'){
     // a rubber belt with cleats, running over two spoked metal rollers
     const r=Math.min(hh,hw),run=ph*BELTSPEED;
     for(const x of [-hw+r,hw-r]){const c=[x,0],a=run/r;
@@ -881,7 +797,7 @@ function drawMachine(g,o){
       g.lineCap='butt';line([p[0]-n[0],p[1]-n[1]],[p[0]+n[0],p[1]+n[1]],8,'#2c303a');line([p[0]-n[0],p[1]-n[1]],[p[0]+n[0],p[1]+n[1]],4.5,color);g.lineCap='round'}
   }
 }
-const MACHINES=['belt','pump','pipe'];
+const MACHINES=['belt','pump','pipe',...ZONES];
 function draw(){
   const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
   if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
@@ -949,7 +865,7 @@ const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 function hit(x,y){
   for(let i=map.items.length-1;i>=0;i--){const o=map.items[i],[lx,ly]=toLocal(o,x,y),p=Math.max(o.thick/2,8/view.z);
     if(Math.abs(lx)<=o.w/2+p&&Math.abs(ly)<=o.h/2+p){
-      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','zigzag','bowl','bridge','spring','seesaw','flipper'].includes(o.type)){
+      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','pad'].includes(o.type)){
         // thin shapes: pick by distance to the drawn line, so pieces nested inside stay clickable
         const near=geom(o).lines.some(l=>l.some((b,j)=>{if(!j)return false;const a=toWorld(o,l[j-1]),c=toWorld(o,b),dx=c[0]-a[0],dy=c[1]-a[1],
           t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)<o.thick/2+14/view.z}));
@@ -1032,8 +948,9 @@ function addPiece(type){
 const GROUPS=[
   ['🛤️ Tracks',['line','track','curve','ctrack','sbend','uturn','funnel']],
   ['💥 Obstacles',['bumper','spinner','spikes','pegs']],
-  ['⚙️ Machines',['belt','pump','pipe']],
-  ['🧱 Build',['triangle','hex','star','zigzag','bowl','bridge','spring','domino','gate','magnet','seesaw','flipper']],
+  ['🔷 Shapes',['triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral']],
+  ['⚙️ Machines',['belt','pump','pipe','slider','pendulum','pad']],
+  ['✨ Magic',['portal','exit','boost','fan','magnet','moon','mud']],
   ['🏁 Race',['start','finish']]
 ];
 const pickMenu=$('pickMenu');
@@ -1145,13 +1062,11 @@ function props(){
   if('arc'in sel)field('Curve°','arc','range',15,360,5);
   if('gap'in sel)field('Channel gap','gap','range',18,150,1);
   if('speed'in sel)field('Spin speed','speed','range',0,20,.5);
-  if('rate'in sel)field({belt:'Belt speed',pump:'Pump speed',pipe:'Tube speed'}[sel.type],'rate','range',0,4,.1);
+  if('rate'in sel)field({belt:'Belt speed',pump:'Pump speed',pipe:'Tube speed'}[sel.type]||'Speed','rate','range',0,4,.1);
+  if('power'in sel)field('Strength','power','range',0,5,.5);
   if('offset'in sel)field('Timing°','offset','range',0,360,15);
   if('drop'in sel)field('Exit drop %','drop','range',0,100,5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
-  if('points'in sel)field('Star points','points','number',4,24,1);
-  if('teeth'in sel)field('Zigzags','teeth','number',2,24,1);
-  if('turns'in sel)field('Spring turns','turns','number',2,20,1);
   if('cols'in sel){field('Columns','cols','number',1,30,1);field('Rows','rows','number',1,30,1)}
   if('count'in sel)field('Marbles','count','number',1,MAXMARBLES-marblesSet(sel),1);
   if('speed'in sel)btn(sel.dir>0?'Direction ↻':'Direction ↺',()=>{sel.dir*=-1;commit();props()});
@@ -1168,7 +1083,7 @@ function fit(){
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
-function replaceMap(m){if(room&&(!isRoomOwner()||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
+function replaceMap(m){if(room&&(!room.host||room.stash))return;if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
 // the menu has its own endless race on the starter map, kept apart from yours
 const demo={map:demoMap(),rings:[],marbles:[],order:[],time:0,age:0};
 demo.map.items.find(o=>o.type==='start').count=25;
@@ -1226,7 +1141,7 @@ $('homeBtn').onclick=()=>{
   else if(playing)stopRace();
   $('code').style.display='none';$('slots').hidden=true;$('home').hidden=false;menu(false);
 };
-$('play').onclick=()=>{if(raceOnly)return; if(room){if(isRoomOwner())hostRace().catch(()=>alert('Could not start the race.'));return} playing?stopRace():startRace();};
+$('play').onclick=()=>{if(raceOnly)return; if(room){if(room.host)hostRace().catch(()=>alert('Could not start the race.'));return} playing?stopRace():startRace();};
 $('undo').onclick=()=>{if(playing)stopRace();undo()};
 $('redo').onclick=()=>{if(playing)stopRace();redo()};
 $('snap').onclick=()=>{snap=!snap;$('snap').classList.toggle('on',snap)};
@@ -1602,10 +1517,7 @@ $('coopBtn').onclick=()=>{$('admin').hidden=$('net').hidden=true;$('coop').hidde
 $('coopClose').onclick=()=>$('coop').hidden=true;
 let entering=false;
 async function enterRoom(make){
-  if(entering)return;
-  if(!fb){coopSay(window.FIREBASE_CONFIG?'Firebase failed to load. Check your connection.':'Firebase is not set up. Add firebase-config.js.');return}
-  if(!account){coopSay('Sign in first (open Dashboard and sign in with Google).');return}
-  if(role==='normal'){coopSay('Co-op needs Early Tester, Admin, or Owner access.');return}
+  if(entering||!account||role==='normal')return;
   if(!myName){coopSay('Pick your name first.');askForName();return}
   const typed=$('coopCode').value.trim().toUpperCase();
   if(!make&&!/^[A-Z2-9]{6}$/.test(typed)){coopSay('A room code is 6 letters and numbers.');return}
@@ -1613,87 +1525,47 @@ async function enterRoom(make){
   try{
     const code=make?Array.from({length:6},()=>CODECHARS[Math.floor(Math.random()*CODECHARS.length)]).join(''):typed;
     const ref=fb.doc(fb.db,'rooms',code);
-    // Rules require keys only: host, bg, race (coHosts needs a rules update — see comments in toggleCoOwner)
     let info={host:account.uid,bg:map.bg,race:0};
-    if(make){
-      await fb.setDoc(ref,info);
-      info.coHosts=[];
-    }else{
-      const d=await fb.getDoc(ref);
-      if(!d.exists()){coopSay('No room has that code.');entering=false;return}
-      info=d.data();
-      if(!Array.isArray(info.coHosts))info.coHosts=[];
-    }
+    if(make)await fb.setDoc(ref,info);
+    else{const d=await fb.getDoc(ref);if(!d.exists()){coopSay('No room has that code.');entering=false;return}info=d.data()}
     const host=info.host===account.uid;
-    const coHosts=Array.isArray(info.coHosts)?info.coHosts:[];
-    const owner=host||coHosts.includes(account.uid);
     ids=new WeakMap();zs=new WeakMap();
     if(playing)stopRace();
-    room={code,host,hostUid:info.host,coHosts,own:map,seen:new Map(),members:[],pick:-1,stash:null,raceN:0,unsub:[],ready:false,bg:info.bg||'#000000',history:{},state:null,dirty:false,flushing:false};
+    room={code,host,hostUid:info.host,own:map,seen:new Map(),members:[],pick:-1,stash:null,raceN:0,unsub:[],ready:false,bg:info.bg,history:{},state:null};
     await fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:-1,seen:fb.serverTimestamp()});
     // the host brings their map; everyone else starts empty and receives it
-    if(!make){map={bg:info.bg||'#000000',items:[]};room.seen=new Map()}
+    if(!make){map={bg:info.bg,items:[]};room.seen=new Map()}
     sel=null;group=[];hist=[];future=[];$('bg').value=map.bg;
-    document.body.classList.add('coop');document.body.classList.toggle('guest',!owner);
+    document.body.classList.add('coop');document.body.classList.toggle('guest',!host);
     $('coop').hidden=true;$('home').hidden=true;$('coopBar').hidden=false;
     if(make)await flush(true);
     listen();props();fit();showMembers();
     room.beat=setInterval(()=>room&&fb.setDoc(roomDoc('members',account.uid),{name:myName,pick:room.pick,seen:fb.serverTimestamp()}).catch(()=>{}),30000);
-    // slower backup sync; real sync is debounced on edits (much less lag)
-    room.sync=setInterval(()=>{if(room&&room.dirty)flush().catch(()=>{})},800);
-  }catch(e){
-    if(room)leaveRoom();
-    const msg=(e&&(e.message||e.code))||String(e);
-    console.error('Co-op error:',e);
-    let tip='Co-op failed: '+msg;
-    if(/permission|insufficient|PERMISSION/i.test(msg))tip='Co-op blocked by Firebase rules. Your rules need to allow signed-in testers to create/read rooms, members, and pieces.';
-    else if(/network|unavailable|Failed to get/i.test(msg))tip='Network error reaching Firebase. Check your connection.';
-    else if(/FIREBASE_CONFIG|firebase/i.test(msg))tip='Firebase config problem. Check firebase-config.js.';
-    coopSay(tip);
-    $('coop').hidden=false;$('home').hidden=false;
-  }
+    room.sync=setInterval(()=>flush().catch(()=>{}),300);
+  }catch(e){if(room)leaveRoom();coopSay('Co-op did not work. Check your Firebase rules.');$('coop').hidden=false;$('home').hidden=false}
   entering=false;
 }
 $('coopMake').onclick=()=>enterRoom(true);
 $('coopJoin').onsubmit=e=>{e.preventDefault();enterRoom(false)};
-// debounced flush — only push when something actually changed (cuts co-op lag a lot)
-let flushTimer=null;
-function scheduleFlush(asap){
-  if(!room)return;
-  room.dirty=true;
-  if(flushTimer)clearTimeout(flushTimer);
-  flushTimer=setTimeout(()=>flush().catch(()=>{}),asap?40:180);
-}
 // send only what changed since the last time
 async function flush(first){
-  if(!room||(!room.ready&&!first)||room.flushing)return;
-  if(!first&&!room.dirty)return;
-  room.flushing=true;room.dirty=false;
-  try{
-    const items=editMap().items,writes=[],here=new Set();let prev=-1;
-    for(const o of items){
-      if(!ids.has(o))ids.set(o,newId());
-      const id=ids.get(o);let z=zs.get(o);if(z===undefined||z<=prev)z=prev+1;zs.set(o,z);prev=z;here.add(id);
-      const json=JSON.stringify(o),was=room.seen.get(id);
-      if(!was||was.o!==json||was.z!==z){room.seen.set(id,{o:json,z});writes.push([id,{o:json,z}])}
-    }
-    for(const id of [...room.seen.keys()])if(!here.has(id)){room.seen.delete(id);writes.push([id,null])}
-    const bg=editMap().bg;
-    if(isRoomOwner()&&bg!==room.bg){
-      room.bg=bg;
-      const payload={host:room.hostUid,bg,race:room.race||0};
-      if(room.coHosts&&room.coHosts.length)payload.coHosts=room.coHosts;
-      try{await fb.setDoc(roomDoc(),payload)}
-      catch(e){await fb.setDoc(roomDoc(),{host:room.hostUid,bg,race:room.race||0})}
-    }
-    if(!writes.length){room.flushing=false;return}
-    const code=room.code;
-    for(let i=0;i<writes.length;i+=400){
-      const batch=fb.writeBatch(fb.db);
-      for(const [id,v] of writes.slice(i,i+400)){const ref=fb.doc(fb.db,'rooms',code,'pieces',id);v?batch.set(ref,v):batch.delete(ref)}
-      await batch.commit();
-    }
-  }finally{if(room)room.flushing=false}
+  if(!room||(!room.ready&&!first))return;
+  const items=editMap().items,writes=[],here=new Set();let prev=-1;
+  for(const o of items){
+    if(!ids.has(o))ids.set(o,newId());
+    const id=ids.get(o);let z=zs.get(o);if(z===undefined||z<=prev)z=prev+1;zs.set(o,z);prev=z;here.add(id);
+    const json=JSON.stringify(o),was=room.seen.get(id);
+    if(!was||was.o!==json||was.z!==z){room.seen.set(id,{o:json,z});writes.push([id,{o:json,z}])}
+  }
+  for(const id of [...room.seen.keys()])if(!here.has(id)){room.seen.delete(id);writes.push([id,null])}
+  const bg=editMap().bg;
+  if(room.host&&bg!==room.bg){room.bg=bg;await fb.setDoc(roomDoc(),{host:room.hostUid,bg,race:room.race||0})}
+  const code=room.code;
+  for(let i=0;i<writes.length;i+=400){
+    const batch=fb.writeBatch(fb.db);
+    for(const [id,v] of writes.slice(i,i+400)){const ref=fb.doc(fb.db,'rooms',code,'pieces',id);v?batch.set(ref,v):batch.delete(ref)}
+    await batch.commit();
+  }
 }
 // pieces that changed on someone else's screen
 function receive(docs){
@@ -1730,13 +1602,9 @@ function listen(){
     fb.onSnapshot(roomList('members'),q=>{if(!room)return;room.members=q.docs.map(d=>({uid:d.id,...d.data()}));showMembers();if(room.stash)board()},lost),
     fb.onSnapshot(roomDoc(),d=>{
       if(!room||!d.exists())return;const v=d.data();room.race=v.race||0;
-      room.coHosts=Array.isArray(v.coHosts)?v.coHosts:[];
-      const owner=room.host||room.coHosts.includes(account?.uid);
-      document.body.classList.toggle('guest',!owner);
-      if(!isRoomOwner()&&v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
+      if(!room.host&&v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
       if(room.race&&room.race.n!==room.raceN)beginRace(room.race);
       else if(!room.race&&room.stash)endRace();
-      showMembers();
     },lost),
     fb.onSnapshot(roomDoc('live','state'),d=>{if(room&&!room.host&&d.exists()){room.state=d.data();follow()}},lost));
 }
@@ -1745,7 +1613,6 @@ function leaveRoom(noCall){
   const r=room;clearInterval(r.beat);clearInterval(r.sync);r.unsub.forEach(f=>f());
   if(r.stash)endRace();
   if(r.host&&r.race&&!noCall)fb.setDoc(roomDoc(),{host:r.hostUid,bg:r.bg,race:0}).catch(()=>{});
-  if(flushTimer){clearTimeout(flushTimer);flushTimer=null}
   if(!noCall&&account)fb.deleteDoc(roomDoc('members',account.uid)).catch(()=>{});
   room=null;
   if(!r.host)map=r.own; // you get your own map back; the host keeps what was built
@@ -1763,47 +1630,14 @@ function showMembers(){
   $('roomCode').textContent=room.code;
   const list=$('roomPeople');list.textContent='';
   const people=present();
-  const co=room.coHosts||[];
   for(const m of people){
     const s=document.createElement('span'),dot=document.createElement('i');
-    dot.style.background=MARBLES[m.pick]||'transparent';
-    let tag='';
-    if(m.uid===room.hostUid)tag=' 👑';
-    else if(co.includes(m.uid))tag=' ⭐';
-    s.append(dot,String(m.name)+tag);
-    // host can promote / demote co-owners
-    if(room.host&&m.uid!==account.uid&&m.uid!==room.hostUid&&!room.stash){
-      const btn=document.createElement('button');
-      const isCo=co.includes(m.uid);
-      btn.textContent=isCo?'Remove co-owner':'Make co-owner';
-      btn.style.cssText='font-size:11px;padding:2px 6px;margin-left:4px';
-      btn.onclick=()=>toggleCoOwner(m.uid,!isCo);
-      s.append(btn);
-    }
-    list.append(s);
+    dot.style.background=MARBLES[m.pick]||'transparent';s.append(dot,String(m.name)+(m.uid===room.hostUid?' 👑':''));list.append(s);
   }
   const hosted=people.some(m=>m.uid===room.hostUid);
-  const owner=isRoomOwner();
-  $('roomNote').textContent=room.stash?'Race on!':owner?'Press ▶ Play to start the race for everyone. (⭐ = co-owner)':hosted?'A host/co-owner starts the race. Pick your marble:':'The host is not here right now.';
+  $('roomNote').textContent=room.stash?'Race on!':room.host?'Press ▶ Play to start the race for everyone.':hosted?'The host starts the race. Pick your marble:':'The host is not here right now.';
   [...$('picks').children].forEach((b,i)=>{b.classList.toggle('mine',i===room.pick);b.disabled=!!room.stash});
-  if(!owner&&!room.stash){$('play').disabled=true}else if(!room.stash)$('play').disabled=false;
-}
-async function toggleCoOwner(uid,add){
-  if(!room||!room.host)return;
-  let next=Array.isArray(room.coHosts)?[...room.coHosts]:[];
-  if(add){if(!next.includes(uid))next.push(uid)}
-  else next=next.filter(id=>id!==uid);
-  try{
-    await fb.setDoc(roomDoc(),{host:room.hostUid,bg:room.bg,race:room.race||0,coHosts:next});
-    room.coHosts=next;
-    showMembers();
-  }catch(e){
-    console.error(e);
-    // keep local so the host still sees it this session, but warn that rules block persistence
-    room.coHosts=next;
-    showMembers();
-    coopSay('Co-owner set for this session only. Update Firebase rules to allow coHosts on rooms to make it permanent.');
-  }
+  if(!room.host&&!room.stash){$('play').disabled=true}
 }
 MARBLES.forEach((c,i)=>{
   const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Pick marble colour '+(i+1));
@@ -1825,15 +1659,15 @@ function beginRace(r){
   if(room.stash)endRace();
   room.raceN=r.n;room.stash=map;room.tick=0;room.acc=0;room.seed=r.seed;room.history={};
   map=frozen;drag=null;group=[];$('slots').hidden=true;$('code').style.display='none';$('sure').hidden=true;
-  playing=true;time=0;phase=new WeakMap();angVel=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
+  playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;marbles=spawn(seeded(r.seed));
   document.body.classList.add('cracing');
-  $('play').textContent=isRoomOwner()?'■ Stop':'Race on';$('play').disabled=!isRoomOwner();$('play').classList.add('on');
+  $('play').textContent=room.host?'■ Stop':'Race on';$('play').disabled=!room.host;$('play').classList.add('on');
   board();props();fit();showMembers();follow();
 }
 function endRace(){
-  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();angVel=new WeakMap();
+  map=room.stash;room.stash=null;playing=false;marbles=[];order=[];rings=[];phase=new WeakMap();
   document.body.classList.remove('cracing');
-  $('play').textContent='▶ Play';$('play').disabled=!isRoomOwner();$('play').classList.remove('on');$('board').style.display='none';
+  $('play').textContent='▶ Play';$('play').disabled=!room.host;$('play').classList.remove('on');$('board').style.display='none';
   props();fit();showMembers();
 }
 function raceStep(){
@@ -1843,7 +1677,7 @@ function raceStep(){
   // stop sending once everyone has finished, or after 3 minutes
   if(room.tick>480*180||(room.sentAll&&room.sentAll===room.raceN))return;
   if(marbles.every(m=>m.done||m.dead))room.sentAll=room.raceN;
-  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
+  fb.setDoc(roomDoc('live','state'),{n:room.raceN,tick:room.tick,m:JSON.stringify(marbles.map(m=>[m.x,m.y,m.vx,m.vy,m.done?1:0,m.still,m.dead?1:0,m.lx,m.ly,m.pipe?[map.items.indexOf(m.pipe.o),m.pipe.s]:0,m.wait?1:0,m.cool||0]),(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v),order:JSON.stringify(order)}).catch(()=>{});
 }
 function raceFrame(dt){
   room.acc+=dt;
@@ -1855,9 +1689,9 @@ function follow(){
   if(list.length!==marbles.length)return;
   const now=room.tick,mine=room.history[s.tick];
   if(s.tick<=now&&(!mine||mine.every((p,i)=>Math.abs(p[0]-list[i][0])<1&&Math.abs(p[1]-list[i][1])<1)))return;
-  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10]});
+  list.forEach((v,i)=>{const m=marbles[i];[m.x,m.y,m.vx,m.vy]=v;m.done=!!v[4];m.still=v[5];if(v[6]&&!m.dead)explode(m);m.dead=!!v[6];m.lx=v[7]??undefined;m.ly=v[8]??undefined;m.pipe=v[9]&&map.items[v[9][0]]?{o:map.items[v[9][0]],s:v[9][1]}:null;m.wait=!!v[10];m.cool=v[11]||0});
   order=done;room.tick=s.tick;time=s.tick*DT;room.history={};
-  phase=new WeakMap();angVel=new WeakMap();advance(time);
+  phase=new WeakMap();advance(time);
   while(room.tick<now)raceStep(); // catch back up
   board();
 }
