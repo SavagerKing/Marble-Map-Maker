@@ -58,7 +58,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <button id="back" hidden>← Back</button>
   <button id="adminBtn">🛡️ Dashboard</button>
   <div id="roleTag" hidden></div>
-  <div id="ver">V1.0.4 BETA</div>
+  <div id="ver">V1.0.5 BETA</div>
 </div>
 <style>
 #adminBtn{position:absolute;left:14px;bottom:10px}
@@ -98,13 +98,19 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
 #net .row span{flex:1;min-width:150px;overflow-wrap:anywhere}
 #net .row small{display:block;color:#9aa3b5}
+#net .map-card{background:#222633;border:1px solid #383d4b;border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
+#net .map-title{font-size:18px;font-weight:700;color:#e8eaf0}
+#net .map-by{font-size:15px;font-weight:600;color:#c9a7ff}
+#net .map-meta{font-size:12px;color:#9aa3b5}
+#net .map-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 </style>
 <div id="net" hidden>
   <b>Online maps</b>
   <button id="netSignIn" hidden>Sign in with Google</button>
   <form id="upForm" hidden>
     <input id="mapTitle" maxlength="40" placeholder="Name your map" aria-label="Map name" required>
-    <input id="nick" maxlength="20" placeholder="Your nickname (public)" aria-label="Your nickname" required>
+    <input id="nick" maxlength="16" placeholder="Your public name (required)" aria-label="Your nickname" required>
+    <label style="display:flex;align-items:center;gap:6px;width:100%"><input type="checkbox" id="shareEmail" style="flex:none"> Show my Gmail publicly</label>
     <select id="upPick" aria-label="Which map to upload"></select>
     <button>⬆ Upload</button>
   </form>
@@ -123,6 +129,25 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 </style>
 <div id="sure" hidden role="alertdialog" aria-label="Are you sure?">
   <div><b>Are you sure?</b><span>This removes every piece. Press the button 3 times.</span><button id="clearYes">Yes, clear it</button><button id="clearNo">Cancel</button></div>
+</div>
+<style>
+#namePick{position:fixed;inset:0;z-index:12;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px}
+#namePick[hidden]{display:none}
+#namePick div{background:#191c24;border:1px solid #4aa3ff;border-radius:14px;padding:22px;width:min(360px,100%);text-align:center;display:flex;flex-direction:column;gap:12px}
+#namePick input{background:#0c0d11;border:1px solid #383d4b;border-radius:7px;padding:10px;font-size:16px}
+#namePick .err{color:#ff6b6b;font-size:13px;min-height:18px}
+</style>
+<div id="namePick" hidden role="dialog" aria-label="Pick a race name">
+  <div>
+    <b>Pick your race name</b>
+    <span style="color:#9aa3b5;font-size:13px">2–16 letters, numbers or spaces. Keep it friendly.</span>
+    <input id="raceName" maxlength="16" placeholder="Your name" autocomplete="off">
+    <div class="err" id="nameErr"></div>
+    <div style="display:flex;gap:8px;justify-content:center">
+      <button id="nameGo">Race!</button>
+      <button id="nameCancel">Cancel</button>
+    </div>
+  </div>
 </div>
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
@@ -232,7 +257,7 @@ function toLocal(o,x,y){const c=Math.cos(o.rot),s=Math.sin(o.rot),dx=x-o.x,dy=y-
 
 /* ---------- state ---------- */
 let map={bg:'#000000',items:[]}, sel=null, playing=false, snap=true, time=0;
-let raceSpeed=1;
+let raceSpeed=1, raceOnly=false, playerName='';
 let view={x:0,y:0,z:1}, marbles=[], order=[], hist=[], future=[];
 function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot:0,fx:false,fy:false,color:$('paint').value,thick:10};
   for(const k of ['arc','gap','speed','arms','cols','rows','count'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
@@ -247,16 +272,23 @@ function redo(){if(!future.length)return;hist.push(last);restore(future.pop())}
 function clean(data){
   if(!data||!Array.isArray(data.items))throw new Error('bad');
   const hex=(c,d)=>/^#[0-9a-f]{6}$/i.test(c)?c:d, num=(v,a,b,d)=>Number.isFinite(+v)?Math.min(b,Math.max(a,+v)):d;
-  return {bg:hex(data.bg,'#000000'),items:data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
+  let starts=0;
+  const items=data.items.slice(0,500).filter(i=>i&&Object.hasOwn(TYPES,i.type)).map(i=>{
     const o=make(i.type,num(i.x,-1e5,1e5,0),num(i.y,-1e5,1e5,0));
-    const lim={w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,60]};
+    const lim={w:[10,3000],h:[10,3000],rot:[-100,100],thick:[2,100],arc:[15,360],gap:[16,300],speed:[0,8],arms:[2,20],cols:[1,30],rows:[1,30],count:[1,100]};
     for(const k in lim)if(k in o)o[k]=num(i[k],...lim[k],o[k]);
     for(const k of ['arms','cols','rows','count'])if(k in o)o[k]=Math.round(o[k]);
     o.fx=!!i.fx;o.fy=!!i.fy;o.color=hex(i.color,o.color);
     if('speed'in o){ // older maps used a negative speed or a flip to reverse
       const rev=(i.dir===-1)!==(+i.speed<0)!==(o.fx!==o.fy);o.dir=rev?-1:1;o.speed=Math.min(8,Math.abs(+i.speed)>=0?Math.abs(+i.speed):o.speed);o.fx=o.fy=false;o.w=o.h=Math.max(o.w,o.h)}
     if(o.type==='line')o.h=o.thick;
-    return o})};
+    return o}).filter(o=>{
+      if(o.type!=='start')return true;
+      if(starts>=5)return false;
+      starts++;
+      return true;
+    });
+  return {bg:hex(data.bg,'#000000'),items};
 }
 function demoMap(){
   const P=(type,x,y,e)=>make(type,x,y,{color:'#007bff',...e});
@@ -282,7 +314,7 @@ function spawn(){
   const marbles=[];let n=0;
   for(const o of map.items)if(o.type==='start'){
     const per=Math.max(1,Math.floor((o.w-o.thick)/(R*2+2)));
-    for(let i=0;i<o.count&&marbles.length<120;i++,n++){
+    for(let i=0;i<o.count&&marbles.length<100;i++,n++){
       const [x,y]=toWorld(o,[-o.w/2+o.thick/2+R+1+(i%per)*(R*2+2)+Math.random(),o.h/2-R-Math.floor(i/per)*(R*2+2)]);
       marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[n%MARBLES.length],done:false,still:0});
     }
@@ -291,9 +323,31 @@ function spawn(){
 }
 function startRace(){
   playing=true;time=0;phase=new WeakMap();order=[];sel=null;marbles=spawn();
-  $('play').textContent=marbles.length?'■ Stop':'■ Stop (add a Start piece)';$('play').classList.add('on');$('board').style.display='none';props();
+  if(raceOnly){
+    $('play').textContent='Racing…';$('play').disabled=true;$('play').classList.add('on');
+    // hide most toolbar controls in online race mode
+    for(const id of ['undo','redo','snap','fit','bg','paint','paintAll','savesBtn','codeBtn','demo','clear','speed']){const el=$(id);if(el)el.hidden=true;}
+    $('pieces').style.display='none';
+    $('props').style.display='none';
+  }else{
+    $('play').textContent=marbles.length?'■ Stop':'■ Stop (add a Start piece)';$('play').disabled=false;$('play').classList.add('on');
+  }
+  $('board').style.display='none';props();
 }
-function stopRace(){playing=false;marbles=[];$('play').textContent='▶ Play';$('play').classList.remove('on');$('board').style.display='none';props()}
+function stopRace(){
+  if(raceOnly)return; // cannot stop online race mode except via Home
+  playing=false;marbles=[];$('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');$('board').style.display='none';props();
+}
+function exitRaceOnly(){
+  raceOnly=false;playing=false;marbles=[];order=[];
+  $('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');
+  $('board').style.display='none';
+  for(const id of ['undo','redo','snap','fit','bg','paint','paintAll','savesBtn','codeBtn','demo','clear']){const el=$(id);if(el)el.hidden=false;}
+  applyEarly(); // restore speed button visibility
+  $('pieces').style.display='';
+  $('props').style.display='';
+  props();
+}
 function colliders(dt){
   const segs=[],dots=[];
   for(const o of map.items){
@@ -342,7 +396,8 @@ function step(dt){
 }
 function board(){
   const b=$('board');b.style.display='block';
-  b.innerHTML='<b>Results</b>'+order.slice(0,12).map((r,i)=>`<div>${i+1}. <i style="background:${r.c}"></i>${r.t.toFixed(1)}s</div>`).join('');
+  const who=raceOnly&&playerName?`<div style="margin-bottom:4px;color:#c9a7ff">${playerName}</div>`:'';
+  b.innerHTML=who+'<b>Results</b>'+order.slice(0,12).map((r,i)=>`<div>${i+1}. <i style="background:${r.c}"></i>${r.t.toFixed(1)}s</div>`).join('');
 }
 
 /* ---------- drawing ---------- */
@@ -487,12 +542,24 @@ cv.addEventListener('wheel',e=>{e.preventDefault();const s=screenPos(e),w=world(
 /* ---------- panels ---------- */
 for(const [type,d] of Object.entries(TYPES)){
   const b=document.createElement('button');b.textContent=d.name;
-  b.onclick=()=>{if(playing)stopRace();const [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);sel=make(type,sn(x),sn(y));map.items.push(sel);commit();props()};
+  b.onclick=()=>{
+    if(playing)stopRace();
+    if(type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Start pieces allowed.');return;}
+    const [x,y]=world([cv.clientWidth/2,cv.clientHeight/2]);sel=make(type,sn(x),sn(y));map.items.push(sel);commit();props();
+  };
   $('pieces').append(b);
 }
 function dup(){
-  if(group.length){group=group.map(o=>Object.assign(clone(o),{x:o.x+30,y:o.y+30}));map.items.push(...group);commit();props();return}
-  if(!sel)return;sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props()}
+  if(group.length){
+    const startsInGroup=group.filter(o=>o.type==='start').length;
+    const currentStarts=map.items.filter(o=>o.type==='start').length;
+    if(currentStarts+startsInGroup>5){alert('Max 5 Start pieces allowed.');return;}
+    group=group.map(o=>Object.assign(clone(o),{x:o.x+30,y:o.y+30}));map.items.push(...group);commit();props();return;
+  }
+  if(!sel)return;
+  if(sel.type==='start' && map.items.filter(o=>o.type==='start').length>=5){alert('Max 5 Start pieces allowed.');return;}
+  sel=Object.assign(clone(sel),{x:sel.x+30,y:sel.y+30});map.items.push(sel);commit();props();
+}
 function del(){
   if(group.length){map.items=map.items.filter(o=>!group.includes(o));group=[];commit();props();return}
   if(!sel)return;map.items.splice(map.items.indexOf(sel),1);sel=null;commit();props()}
@@ -511,7 +578,7 @@ function props(){
     for(const [t,f] of [['Duplicate',dup],['Delete',del],['Deselect',()=>{group=[];props()}]]){const b=document.createElement('button');b.textContent=t;b.onclick=f;p.append(b)}
     return;
   }
-  if(!sel){p.textContent=playing?'Race running. Drag to pan, scroll or pinch to zoom.':'Mouse: left-drag selects, right-drag moves the camera. Touch: drag moves the camera, hold then drag selects. Tap a piece button to add it.';return}
+  if(!sel){p.textContent=playing?(raceOnly?'Online race — use Home to leave. Drag to pan, scroll/pinch to zoom.':'Race running. Drag to pan, scroll or pinch to zoom.'):'Mouse: left-drag selects, right-drag moves the camera. Touch: drag moves the camera, hold then drag selects. Tap a piece button to add it.';return}
   const field=(label,key,type,min,max,stp,scale=1)=>{
     const l=document.createElement('label'),i=document.createElement('input');i.type=type;
     if(type!=='color'){i.min=min;i.max=max;i.step=stp}
@@ -530,7 +597,7 @@ function props(){
   if('speed'in sel)field('Spin speed','speed','range',0,6,.5);
   if('arms'in sel)field('Arms / spikes','arms','number',2,20,1);
   if('cols'in sel){field('Columns','cols','number',1,30,1);field('Rows','rows','number',1,30,1)}
-  if('count'in sel)field('Marbles','count','number',1,60,1);
+  if('count'in sel)field('Marbles','count','number',1,100,1);
   if('speed'in sel)btn(sel.dir>0?'Direction ↻':'Direction ↺',()=>{sel.dir*=-1;commit();props()});
   else{btn('Flip ↔',()=>{sel.fx=!sel.fx;commit()});btn('Flip ↕',()=>{sel.fy=!sel.fy;commit()})}
   btn('Duplicate',dup);
@@ -545,7 +612,7 @@ function fit(){
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
-function replaceMap(m){if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
+function replaceMap(m){if(raceOnly)exitRaceOnly();else if(playing)stopRace();map=m;sel=null;$('bg').value=m.bg;commit();props();fit()}
 // the menu has its own endless race on the starter map, kept apart from yours
 const demo={map:demoMap(),marbles:[],order:[],time:0,age:0};
 demo.map.items.find(o=>o.type==='start').count=25;
@@ -593,8 +660,12 @@ $('back').onclick=()=>menu(false);
 $('keep').onclick=openEditor;
 $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
-$('homeBtn').onclick=()=>{if(playing)stopRace();$('code').style.display='none';$('slots').hidden=true;$('home').hidden=false;menu(false)};
-$('play').onclick=()=>playing?stopRace():startRace();
+$('homeBtn').onclick=()=>{
+  if(raceOnly){exitRaceOnly();}
+  else if(playing)stopRace();
+  $('code').style.display='none';$('slots').hidden=true;$('home').hidden=false;menu(false);
+};
+$('play').onclick=()=>{if(raceOnly)return; playing?stopRace():startRace();};
 $('undo').onclick=()=>{if(playing)stopRace();undo()};
 $('redo').onclick=()=>{if(playing)stopRace();redo()};
 $('snap').onclick=()=>{snap=!snap;$('snap').classList.toggle('on',snap)};
@@ -724,14 +795,53 @@ async function loadList(){
     for(const d of q.docs)box.append(mapRow(d.id,d.data()));
   }catch(e){if(run===listRun){delete box.dataset.who;netSay('Could not load maps. Check your Firebase rules.')}}
 }
+const BAD_WORDS=['fuck','shit','asshole','bitch','cunt','nigger','nigga','faggot','retard','whore','slut','dick','pussy','cock','bastard'];
+function moderateName(raw){
+  let s=(raw||'').trim().replace(/\s+/g,' ');
+  if(s.length<2)return {ok:false,msg:'Name must be at least 2 characters.'};
+  if(s.length>16)return {ok:false,msg:'Name max 16 characters.'};
+  if(!/^[a-zA-Z0-9 ]+$/.test(s))return {ok:false,msg:'Only letters, numbers and spaces allowed.'};
+  const low=s.toLowerCase();
+  for(const w of BAD_WORDS)if(low.includes(w))return {ok:false,msg:'Please choose a friendlier name.'};
+  return {ok:true,name:s};
+}
+let pendingRace=null;
+function askRaceName(onOk){
+  pendingRace=onOk;
+  $('raceName').value=playerName||localStorage.getItem(KEY+'.racer')||'';
+  $('nameErr').textContent='';
+  $('namePick').hidden=false;
+  $('raceName').focus();
+}
+$('nameGo').onclick=()=>{
+  const r=moderateName($('raceName').value);
+  if(!r.ok){$('nameErr').textContent=r.msg;return;}
+  playerName=r.name;
+  try{localStorage.setItem(KEY+'.racer',playerName)}catch(e){}
+  $('namePick').hidden=true;
+  if(pendingRace)pendingRace();
+  pendingRace=null;
+};
+$('nameCancel').onclick=()=>{$('namePick').hidden=true;pendingRace=null};
+$('raceName').onkeydown=e=>{if(e.key==='Enter')$('nameGo').click()};
+
 function mapRow(id,m){
-  const row=document.createElement('div'),info=document.createElement('span'),small=document.createElement('small');row.className='row';
-  info.textContent=String(m.title);
-  small.textContent='by '+m.by+(m.badge!=='normal'&&BADGE[m.badge]?' '+BADGE[m.badge]:'')+' · '+m.pieces+' pieces';info.append(small);row.append(info);
-  const btn=(text,f)=>{const b=document.createElement('button');b.textContent=text;b.onclick=f;row.append(b)};
+  const row=document.createElement('div');row.className='map-card';
+  const title=document.createElement('div');title.className='map-title';title.textContent=String(m.title||'Untitled');
+  const by=document.createElement('div');by.className='map-by';by.textContent=m.by||'Anonymous';
+  const meta=document.createElement('div');meta.className='map-meta';
+  meta.textContent=(m.email?m.email+' · ':'')+m.pieces+' pieces'+(m.badge!=='normal'&&BADGE[m.badge]?' · '+BADGE[m.badge]:'');
+  row.append(title,by,meta);
+  const actions=document.createElement('div');actions.className='map-actions';
+  const btn=(text,f)=>{const b=document.createElement('button');b.textContent=text;b.onclick=f;actions.append(b)};
   const open=race=>{
     let loaded;try{loaded=clean(JSON.parse(m.map))}catch(e){netSay('That map is broken and could not be opened.');return}
-    $('net').hidden=true;$('home').hidden=true;replaceMap(loaded);if(race)startRace();
+    const go=()=>{
+      $('net').hidden=true;$('home').hidden=true;replaceMap(loaded);
+      if(race){raceOnly=true;startRace();}
+      else raceOnly=false;
+    };
+    if(race)askRaceName(go); else go();
   };
   btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));
   if(role==='owner'||m.uid===account.uid){
@@ -739,6 +849,7 @@ function mapRow(id,m){
     btn('Delete',async e=>{if(!sure){sure=true;e.target.textContent='Really delete?';return}
       try{await fb.deleteDoc(fb.doc(fb.db,'maps',id));row.remove();netSay('Deleted.')}catch(x){netSay('Could not delete that map.')}});
   }
+  row.append(actions);
   return row;
 }
 $('online').onclick=()=>{
@@ -753,20 +864,24 @@ $('netSignIn').onclick=()=>$('signIn').onclick();
 $('upForm').onsubmit=async e=>{
   e.preventDefault();if(uploading||!account)return;
   const title=$('mapTitle').value.trim(),by=$('nick').value.trim(),from=$('upPick').value;
+  const r=moderateName(by);
+  if(!r.ok){netSay(r.msg);return;}
   let chosen=map;
   if(from!=='now')try{chosen=clean(JSON.parse(slots[+from].map))}catch(x){netSay('That save could not be read.');return}
   const data=JSON.stringify(chosen);
-  if(!title||!by){netSay('Add a map name and a nickname.');return}
+  if(!title||!by){netSay('Add a map name and your public name.');return}
   if(!chosen.items.length){netSay('That map is empty. Pick another one or build something first.');return}
   if(data.length>200000){netSay('That map is too big to upload.');return}
   uploading=true;netSay('Uploading…');
   try{
     const batch=fb.writeBatch(fb.db),now=fb.serverTimestamp();
     batch.set(fb.doc(fb.db,'throttle',account.uid),{at:now});
-    batch.set(fb.doc(fb.collection(fb.db,'maps')),{title,by,badge:role,uid:account.uid,map:data,pieces:chosen.items.length,at:now});
+    const doc={title,by:r.name,badge:role,uid:account.uid,map:data,pieces:chosen.items.length,at:now};
+    if($('shareEmail').checked && account.email)doc.email=account.email;
+    batch.set(fb.doc(fb.collection(fb.db,'maps')),doc);
     await batch.commit();
-    try{localStorage.setItem(NICKKEY,by)}catch(x){}
-    $('mapTitle').value='';await loadList();netSay('Uploaded!');
+    try{localStorage.setItem(NICKKEY,r.name)}catch(x){}
+    $('mapTitle').value='';$('shareEmail').checked=false;await loadList();netSay('Uploaded!');
   }catch(x){netSay('Upload did not work. Wait 30 seconds between uploads, and check your Firebase rules.')}
   uploading=false;
 };
