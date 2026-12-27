@@ -321,13 +321,15 @@ const TYPES={
   start:    {name:'⚑ Marble spawn',       w:120,h:90,count:12},
   finish:   {name:'🏁 Finish',     w:160,h:40},
   belt:     {name:'⇄ Conveyor belt',w:280,h:34,rate:1.5},
-  pump:     {name:'⇕ Piston pump', w:80,h:120,rate:1.6,offset:0},
+  pump:     {name:'⇕ Piston pump', w:80,h:100,rate:1.6,offset:0},
   pipe:     {name:'∩ Tube',        w:100,h:150,rate:3,drop:30}
 };
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
+// how far the crank and flywheel reach below a pump's box
+const pumpBase=o=>30+o.h*.975+22;
 // where the top of a pump's piston is right now (it slopes down towards the tall wall)
 function piston(o,back=0){
-  const hw=o.w/2,hh=o.h/2,u=(1-Math.cos((phase.get(o)||0)+o.offset*Math.PI/180-back*o.rate))/2,y=hh-u*o.h,rise=Math.min(o.w*.3,o.h*.25);
+  const hw=o.w/2,hh=o.h/2,u=(1-Math.cos((phase.get(o)||0)+o.offset*Math.PI/180-back*o.rate))/2,y=hh-u*o.h,rise=Math.min(o.w*.22,o.h*.2);
   return {left:y-rise*(1-u*.4),right:y,hw,hh};
 }
 let phase=new WeakMap(); // current angle of each spinning piece
@@ -441,7 +443,7 @@ function demoMap(){
 // a looping machine: pumps lift the marbles, tubes carry them over, the belt brings them back
 function factoryMap(){
   const P=(type,x,y,e)=>make(type,x,y,{color:'#007bff',...e});
-  const pump=(x,y,offset)=>P('pump',x,y,{offset});
+  const pump=(x,y,offset)=>P('pump',x,y,{offset,h:120});
   return {bg:'#000000',items:[
     P('start',300,165,{w:120,h:90,count:40}),
     P('belt',305,260,{w:370,h:34,fx:true,color:'#8a8f9c'}),
@@ -641,34 +643,55 @@ function drawMachine(g,o){
   const wheel=(c,r,a)=>{dot(c,r,'#8b8f99');dot(c,r*.72,'#565a63');
     for(let i=0;i<4;i++){const t=a+i*TAU/4;line(c,[c[0]+Math.cos(t)*r*.7,c[1]+Math.sin(t)*r*.7],Math.max(2,r*.14),'#8b8f99')}dot(c,r*.22,'#c5c9d1')};
   if(o.type==='belt'){
-    const r=Math.min(hh,hw);
-    wheel([-hw+r,0],r*.85,ph*BELTSPEED/r);wheel([hw-r,0],r*.85,ph*BELTSPEED/r);
-    g.strokeStyle=o.color;g.lineWidth=o.thick;path(sh.lines[0]);g.stroke();
-    g.setLineDash([3,11]);g.lineDashOffset=-(ph*BELTSPEED%14);g.strokeStyle='#ffffffaa';g.lineWidth=o.thick*.5;path(sh.lines[0]);g.stroke();g.setLineDash([]);
+    // a rubber belt with cleats, running over two spoked metal rollers
+    const r=Math.min(hh,hw),run=ph*BELTSPEED;
+    for(const x of [-hw+r,hw-r]){const c=[x,0],a=run/r;
+      dot(c,r,'#2a2e37');dot(c,r*.78,'#aeb4c0');dot(c,r*.62,'#666c79');
+      for(let i=0;i<6;i++){const t=a+i*TAU/6;dot([x+Math.cos(t)*r*.42,Math.sin(t)*r*.42],r*.13,'#262a33')}
+      dot(c,r*.18,'#e3e6ec')}
+    line([-hw+r,0],[hw-r,0],3,'#3b404c');
+    g.lineCap='butt';
+    g.strokeStyle='#23262e';g.lineWidth=o.thick;path(sh.lines[0]);g.stroke();
+    g.setLineDash([4,9]);g.lineDashOffset=-(run%13);g.strokeStyle='#5d636f';path(sh.lines[0]);g.stroke();g.setLineDash([]);
+    g.strokeStyle=o.color;g.lineWidth=2;path(offsetLine(sh.lines[0],o.thick/2-2));g.stroke();
+    g.lineCap='round';
   }else if(o.type==='pump'){
-    const p=piston(o),t=ph+o.offset*Math.PI/180,wr=Math.max(14,Math.min(32,hw*.8)),wc=[0,hh+60],pin=[Math.sin(t)*wr*.55,wc[1]-Math.cos(t)*wr*.55];
-    const head=[0,(p.left+p.right)/2+14],quad=pts=>{path(pts);g.closePath()};
-    // glass cylinder with a shine down one side
-    g.fillStyle='#9fd4ff14';quad([[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]]);g.fill();
-    g.fillStyle='#ffffff12';quad([[-hw+9,-hh+6],[-hw+18,-hh+6],[-hw+18,hh-6],[-hw+9,hh-6]]);g.fill();
-    // stroke marks
-    for(let i=1;i<6;i++){const y=-hh+o.h*i/6;line([hw-12,y],[hw-5,y],1.5,'#ffffff33')}
-    // frame and flywheel
-    line([-hw*.6,hh+4],[0,wc[1]],5,'#3b404c');line([hw*.6,hh+4],[0,wc[1]],5,'#3b404c');
-    dot(wc,wr+3,'#1d2027');dot(wc,wr,'#c9ced8');dot(wc,wr-5,'#4a4f5b');
-    for(let i=0;i<5;i++){const u=t+i*TAU/5;line(wc,[wc[0]+Math.cos(u)*(wr-4),wc[1]+Math.sin(u)*(wr-4)],3.5,'#aab0bc')}
-    dot(wc,6,'#e8ebf0');dot(wc,2.5,'#4a4f5b');
-    // connecting rod
-    line(head,pin,10,'#2c303a');line(head,pin,6,'#d3d8e2');dot(pin,6.5,'#2c303a');dot(pin,3.5,'#ffd400');
-    // piston head: a metal slug with two sealing rings
-    g.fillStyle='#8d94a3';quad([[-hw+3,p.left],[hw-3,p.right],[hw-3,p.right+30],[-hw+3,p.left+30]]);g.fill();
-    g.fillStyle='#b9c0cd';quad([[-hw+3,p.left],[hw-3,p.right],[hw-3,p.right+9],[-hw+3,p.left+9]]);g.fill();
-    for(const d of [16,23])line([-hw+3,p.left+d],[hw-3,p.right+d],2.5,'#3b404c');
-    dot(head,6,'#2c303a');dot(head,2.5,'#e8ebf0');
-    // walls, end caps and rivets
-    g.strokeStyle=o.color;g.lineWidth=o.thick;for(const l of sh.lines){path(l);g.stroke()}
-    for(const c of [[-hw,-hh],[hw,-hh-34],[-hw,hh],[hw,hh]]){dot(c,o.thick*.75,'#dfe3ea');dot(c,o.thick*.3,'#4a4f5b')}
-    line([-hw-6,hh+4],[hw+6,hh+4],7,'#8d94a3');
+    // a cylinder, a solid piston, and a crank that is really in step with it
+    const p=piston(o),t=ph+o.offset*Math.PI/180,cr=o.h/2,wr=cr*.95+8,wy=hh+30+cr,half=hw-o.thick/2;
+    const pin=[Math.sin(t)*cr*.82,wy+Math.cos(t)*cr*.82],mid=(p.left+p.right)/2,wrist=[0,mid+28];
+    g.save();g.translate(o.x,o.y);g.rotate(o.rot);g.scale(o.fx?-1:1,o.fy?-1:1);
+    const poly=(pts,fill)=>{g.fillStyle=fill;g.beginPath();pts.forEach(q=>g.lineTo(...q));g.closePath();g.fill()};
+    const seg=(a,b,w,c)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()};
+    const disc=(c,rad,fill)=>{g.fillStyle=fill;g.beginPath();g.arc(c[0],c[1],rad,0,TAU);g.fill()};
+    const metal=(x0,x1,dark,light)=>{const k=g.createLinearGradient(x0,0,x1,0);k.addColorStop(0,dark);k.addColorStop(.35,light);k.addColorStop(1,dark);return k};
+    // stand
+    poly([[-9,wy],[9,wy],[wr*.75,wy+wr+8],[-wr*.75,wy+wr+8]],'#343946');
+    g.fillStyle='#4a505e';g.fillRect(-wr,wy+wr+5,wr*2,8);
+    // flywheel: iron rim, spokes, and a counterweight opposite the crank pin
+    disc([0,wy],wr,'#3f4450');disc([0,wy],wr-3,'#8b919e');disc([0,wy],wr-10,'#2b2f38');
+    for(let i=0;i<6;i++){const u=t+i*TAU/6;seg([0,wy],[Math.sin(u)*(wr-9),wy+Math.cos(u)*(wr-9)],6,'#6d7380')}
+    g.fillStyle='#8b919e';g.beginPath();const opp=Math.PI/2-t+Math.PI;g.moveTo(0,wy);g.arc(0,wy,wr-9,opp-.7,opp+.7);g.fill();
+    disc([0,wy],11,'#c3c8d2');disc([0,wy],4,'#2b2f38');
+    seg([0,wy],pin,11,'#565c69');
+    // back wall of the cylinder
+    g.fillStyle=metal(-hw,hw,'#151922','#2a3040');g.fillRect(-hw,-hh,hw*2,o.h+44);
+    // connecting rod, tapered, from the piston down to the crank
+    const dx=pin[0]-wrist[0],dy=pin[1]-wrist[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L;
+    poly([[wrist[0]+nx*4.5,wrist[1]+ny*4.5],[pin[0]+nx*7,pin[1]+ny*7],[pin[0]-nx*7,pin[1]-ny*7],[wrist[0]-nx*4.5,wrist[1]-ny*4.5]],'#b9bfca');
+    seg([wrist[0]+dx*.1,wrist[1]+dy*.1],[wrist[0]+dx*.9,wrist[1]+dy*.9],2.5,'#7b818e');
+    // piston: one solid block with two sealing rings
+    poly([[-half,p.left],[half,p.right],[half,p.right+40],[-half,p.left+40]],metal(-half,half,'#565c69','#c2c8d3'));
+    seg([-half,p.left+1],[half,p.right+1],3,'#e6e9ef');
+    for(const d of [9,15])seg([-half,p.left+d],[half,p.right+d],2.5,'#3a3f4a');
+    disc(wrist,8,'#4a505e');disc(wrist,4,'#d9dde5');
+    disc(pin,9,'#4a505e');disc(pin,4.5,'#e8ebf0');
+    // cylinder walls in the piece's colour, with a flange at the bottom
+    g.lineCap='butt';
+    seg([hw,-hh-34],[hw,-hh],o.thick*.7,o.color);
+    for(const x of [-hw,hw]){seg([x,-hh],[x,hh+44],o.thick,o.color);seg([x-o.thick*.2,-hh],[x-o.thick*.2,hh+44],o.thick*.22,'#ffffff55');
+      g.fillStyle='#8b919e';g.fillRect(x-o.thick*.8,-hh-4,o.thick*1.6,6);g.fillRect(x-o.thick,hh+40,o.thick*2,8)}
+    g.fillRect(hw-o.thick*.8,-hh-37,o.thick*1.6,5);
+    g.lineCap='round';g.restore();
   }else{ // glass tube with metal collars, and arrows showing which way it flows
     const alpha=g.globalAlpha,l=sh.lines[0],wide=R*2+10,at=[0];
     for(let i=1;i<l.length;i++)at.push(at[i-1]+Math.hypot(l[i][0]-l[i-1][0],l[i][1]-l[i-1][1]));
@@ -848,10 +871,10 @@ function closeMenu(){pickMenu.hidden=true;openGroup?.classList.remove('open');op
 // a little picture of the piece, drawn with the same code as the real one
 function thumb(type){
   const c=document.createElement('canvas'),g=c.getContext('2d');c.width=112;c.height=80;
-  const o=make(type,0,0,{color:'#4aa3ff'}),extra=type==='pump'?95:type==='pipe'?20:16;
+  const o=make(type,0,0,{color:'#4aa3ff'}),extra=type==='pump'?pumpBase(o)+40:type==='pipe'?20:16;
   if(type==='pipe')o.rate=0;
   const z=Math.min(104/(o.w+26),74/(o.h+extra),.7);
-  g.translate(56,40-(type==='pump'?38*z:0));g.scale(z,z);g.lineCap=g.lineJoin='round';
+  g.translate(56,40-(type==='pump'?(pumpBase(o)-34)/2*z:0));g.scale(z,z);g.lineCap=g.lineJoin='round';
   g.strokeStyle=g.fillStyle=o.color;g.lineWidth=Math.max(o.thick,3/z);
   if(MACHINES.includes(type))drawMachine(g,o);
   else if(type==='finish'){const q=o.h/2;for(let i=0;i<o.w/q;i++)for(let j=0;j<2;j++){g.fillStyle=(i+j)%2?'#555':'#fff';g.fillRect(-o.w/2+i*q,-o.h/2+j*q,q,q)}}
@@ -947,7 +970,7 @@ function fit(){
   if(!map.items.length){view={x:cv.clientWidth/2,y:cv.clientHeight/2,z:1};return}
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const o of map.items){const r=Math.hypot(o.w,o.h)/2,c=Math.abs(Math.cos(o.rot)),s=Math.abs(Math.sin(o.rot)),a=(o.w*c+o.h*s)/2,b=(o.w*s+o.h*c)/2;
-    x0=Math.min(x0,o.x-a);x1=Math.max(x1,o.x+a);y0=Math.min(y0,o.y-b);y1=Math.max(y1,o.y+b+(o.type==='pump'?95:0))}
+    x0=Math.min(x0,o.x-a);x1=Math.max(x1,o.x+a);y0=Math.min(y0,o.y-b);y1=Math.max(y1,o.y+b+(o.type==='pump'?pumpBase(o):0))}
   const z=Math.min(1.5,(cv.clientWidth-40)/(x1-x0),(cv.clientHeight-40)/(y1-y0));
   view={z,x:cv.clientWidth/2-(x0+x1)/2*z,y:cv.clientHeight/2-(y0+y1)/2*z};
 }
