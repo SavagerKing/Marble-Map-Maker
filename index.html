@@ -353,6 +353,8 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #owner input{flex:1 1 100%;background:#0c0d11;border:1px solid #383d4b;border-radius:8px;padding:7px}
 #winner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;font-size:clamp(28px,7vw,60px);font-weight:900;text-shadow:0 3px 0 #000,0 0 30px #000;white-space:nowrap}
 #winner[hidden]{display:none}
+#dropChip{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:6;background:#007bff;border-color:#7ec0ff;color:#fff;font-weight:700;max-width:92vw}
+#dropChip[hidden],body.racing #dropChip,body.cracing #dropChip{display:none}
 #home #quick,#home #linked{width:min(330px,86vw);min-height:60px;font-size:24px;font-weight:800;border-radius:14px;background:linear-gradient(#ff6b6b,#d62f2f);border-color:#ffb0b0;color:#fff}
 #home #linked{background:linear-gradient(#ffd84d,#f0a500);color:#2a1c00}
 #home #musicBtn{font-size:14px}
@@ -376,6 +378,7 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
   <button id="ownerClose">Close</button>
 </div>
 <div id="winner" hidden></div>
+<button id="dropChip" hidden>💧 Tap to drop marbles · press here when done</button>
 <div id="guess" hidden></div>
 <div id="maps" hidden><h2>🗺️ Pick a map</h2><button id="mapsRandom">🎲 Random map</button><div id="mapsList"></div><button id="mapsClose">Close</button></div>
 <div id="pickMenu" hidden></div>
@@ -417,6 +420,10 @@ const TYPES={
   wave:     {name:'≈ Wave',        w:260,h:50},
   stairs:   {name:'▟ Stairs',      w:200,h:120},
   spiral:   {name:'@ Spiral',      w:200,h:200},
+  heart:    {name:'♡ Heart',       w:120,h:110},
+  hexagon:  {name:'⬡ Hexagon',     w:120,h:104},
+  arrow:    {name:'➤ Arrow',       w:150,h:80},
+  plus:     {name:'✚ Cross',       w:100,h:100},
   pad:      {name:'▔ Bounce pad',  w:140,h:14,power:2},
   slider:   {name:'↔ Moving wall', w:260,h:14,rate:1.5,shape:'line',size:100},
   pendulum: {name:'⚲ Pendulum',    w:160,h:120,rate:2},
@@ -429,7 +436,7 @@ const TYPES={
   exit:     {name:'◎ Portal out',  w:60,h:60}
 };
 // what a moving wall can be shaped like
-const SHAPES=['line','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral'];
+const SHAPES=['line','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','heart','hexagon','arrow','plus'];
 const ZONES=['lava','home','boost','fan','magnet','moon','mud','portal','exit'], MOVING=['spinner','spikes','pump','slider','pendulum'];
 const BELTSPEED=80, TUBESPEED=100; // pixels per second for each step of the slider
 // how far the crank and flywheel reach below a pump's box
@@ -479,6 +486,10 @@ function geom(o,back=0){
       lines=[[[-hw+r,-hh],...end(hw-r,-Math.PI/2),...end(-hw+r,Math.PI/2),[-hw+r,-hh]]];break}
     case'pump': { // two walls and a piston that rides up and down between them
       const p=piston(o,back);lines=[[[-hw,-hh],[-hw,hh]],[[hw,-hh-34],[hw,hh]],[[-hw,p.left],[hw,p.right]]];break}
+    case'heart': {const q=[];for(let i=0;i<=60;i++){const t=i/60*TAU;q.push([16*Math.sin(t)**3,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))])}lines=fitBox([q],w,h);break}
+    case'hexagon': lines=[[[-hw/2,-hh],[hw/2,-hh],[hw,0],[hw/2,hh],[-hw/2,hh],[-hw,0],[-hw/2,-hh]]];break;
+    case'arrow': lines=[[[-hw,-hh*.4],[hw*.2,-hh*.4],[hw*.2,-hh],[hw,0],[hw*.2,hh],[hw*.2,hh*.4],[-hw,hh*.4],[-hw,-hh*.4]]];break;
+    case'plus': {const a=hw/3,b=hh/3;lines=[[[-a,-hh],[a,-hh],[a,-b],[hw,-b],[hw,b],[a,b],[a,hh],[-a,hh],[-a,b],[-hw,b],[-hw,-b],[-a,-b],[-a,-hh]]];break}
     case'triangle': lines=[[[0,-hh],[hw,hh],[-hw,hh],[0,-hh]]];break;
     case'box': lines=[[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh],[-hw,-hh]]];break;
     case'diamond': lines=[[[0,-hh],[hw,0],[0,hh],[-hw,0],[0,-hh]]];break;
@@ -570,7 +581,7 @@ function demoMap(){
 }
 
 // ten ready-made races. Each is a 600 wide shaft, built top to bottom
-function builtinMaps(){
+function builtinMaps(custom){
   const build=(name,parts)=>{
     const items=[],P=(type,x,y,e)=>items.push(make(type,x,y,{color:'#007bff',...e}));
     P('start',140,60,{w:200,h:100,count:12});
@@ -585,6 +596,7 @@ function builtinMaps(){
     P('line',-5,h/2,{w:h+40,rot:Math.PI/2});P('line',605,h/2,{w:h+40,rot:Math.PI/2});
     return {name,map:{bg:'#000000',items}};
   };
+  if(custom)return build('Random track',custom);
   return [
     build('Zigzag Dash',s=>{s.ramps();s.ramps('#22e3a0');s.ramps('#ff3fd0')}),
     build('Peg Storm',s=>{const {P}=s;
@@ -1035,7 +1047,7 @@ const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 function hit(x,y){
   for(let i=map.items.length-1;i>=0;i--){const o=map.items[i],[lx,ly]=toLocal(o,x,y),p=Math.max(o.thick/2,8/view.z);
     if(Math.abs(lx)<=o.w/2+p&&Math.abs(ly)<=o.h/2+p){
-      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','pad','gate','trap'].includes(o.type)){
+      if(['line','curve','ctrack','sbend','uturn','funnel','pipe','triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','heart','hexagon','arrow','plus','pad','gate','trap'].includes(o.type)){
         // thin shapes: pick by distance to the drawn line, so pieces nested inside stay clickable
         const near=geom(o).lines.some(l=>l.some((b,j)=>{if(!j)return false;const a=toWorld(o,l[j-1]),c=toWorld(o,b),dx=c[0]-a[0],dy=c[1]-a[1],
           t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)<o.thick/2+14/view.z}));
@@ -1047,6 +1059,7 @@ cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);const s=screenPos(e);pointers.set(e.pointerId,s);
   if(pointers.size===2){stopHold();const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:view.z,w:world([(a[0]+b[0])/2,(a[1]+b[1])/2])};drag=null;return}
   const [x,y]=world(s);
+  if(dropping&&e.button===0&&$('home').hidden&&!raceOnly){dropMarble(x,y);return}
   if(picking&&playing){ // nearest marble to the tap
     let best=null,near=28/view.z;
     marbles.forEach((m,i)=>{if(m.dead||m.wait)return;const d=Math.hypot(m.x-x,m.y-y);if(d<near){near=d;best=i}});
@@ -1123,7 +1136,7 @@ function addPiece(type){
 const GROUPS=[
   ['🛤️ Tracks',['line','track','curve','ctrack','sbend','uturn','funnel']],
   ['💥 Obstacles',['bumper','spinner','spikes','pegs']],
-  ['🔷 Shapes',['triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral']],
+  ['🔷 Shapes',['triangle','box','diamond','star','ring','cup','zigzag','wave','stairs','spiral','heart','hexagon','arrow','plus']],
   ['⚙️ Machines',['belt','pump','pipe','slider','pendulum','pad']],
   ['✨ Magic',['portal','exit','boost','fan','magnet','moon','mud']],
   ['🏁 Race',['start','gate','finish','trap','lava','home']]
@@ -1177,7 +1190,7 @@ function setShape(o,shape){
 function openShapes(button){
   const was=openGroup===button;closeMenu();if(was)return;
   openGroup=button;button.classList.add('on');button.setAttribute('aria-expanded','true');pickMenu.textContent='';
-  for(const shape of SHAPES){
+  for(const shape of SHAPES.filter(t=>!(NEWSHAPES.includes(t)&&isOff('tool:shapes')))){
     const b=document.createElement('button'),name=document.createElement('span');
     name.textContent=shapeName(shape);b.dataset.shape=shape;b.classList.toggle('on',sel.shape===shape);b.append(thumb(shape),name);
     b.onclick=()=>{closeMenu();if(!sel||sel.type!=='slider')return;setShape(sel,shape);commit();props()};pickMenu.append(b);
@@ -1195,7 +1208,7 @@ for(const [label,types] of GROUPS){
   head.onclick=()=>{
     const was=openGroup===head;closeMenu();if(was)return;
     openGroup=head;head.classList.add('open');head.setAttribute('aria-expanded','true');pickMenu.textContent='';
-    for(const type of types){
+    for(const type of types.filter(t=>!(NEWSHAPES.includes(t)&&isOff('tool:shapes')))){
       const b=document.createElement('button'),name=document.createElement('span');
       name.textContent=TYPES[type].name.replace(/^\S+ /,'');b.dataset.type=type;b.append(thumb(type),name);
       b.onclick=()=>{closeMenu();addPiece(type)};pickMenu.append(b);
@@ -1206,6 +1219,63 @@ for(const [label,types] of GROUPS){
     pickMenu.style.maxHeight=innerHeight-r.bottom-16+'px';
   };
   $('pieces').append(head);
+}
+/* ---------- editor tools ---------- */
+const NEWSHAPES=['heart','hexagon','arrow','plus'];
+const isOff=key=>typeof gameCfg!=='undefined'&&gameCfg.hidden.includes(key);
+let dropping=false;
+function mirrorMap(){
+  if(!map.items.length)return;
+  const xs=map.items.map(o=>o.x),mid=(Math.min(...xs)+Math.max(...xs))/2,next=clone(map);
+  for(const o of next.items){o.x=2*mid-o.x;o.rot=-o.rot;if('speed'in o)o.dir=-o.dir;else o.fx=!o.fx}
+  replaceMap(next);
+}
+function rainbowMap(){
+  const next=clone(map),list=next.items.filter(o=>o.type!=='finish').sort((a,b)=>a.y-b.y);
+  list.forEach((o,i)=>o.color=MARBLES[i%8]);replaceMap(next);
+}
+function randomTrack(){
+  const parts=[
+    s=>s.ramps('#22e3a0'),
+    s=>{s.P('pegs',300,s.y+100,{w:560,h:170,cols:9,rows:5,color:'#ffee00'});s.down(230)},
+    s=>{s.P('spinner',170,s.y+80,{w:130,h:130,color:'#22e3a0'});s.P('spinner',430,s.y+80,{w:130,h:130,dir:-1,color:'#ffb000'});s.down(190);s.ramps()},
+    s=>{for(const x of [100,300,500])s.P('bumper',x,s.y+40,{w:56,h:56,color:'#ffee00'});for(const x of [200,400])s.P('bumper',x,s.y+140,{w:56,h:56,color:'#ff3fd0'});s.down(210)},
+    s=>{s.P('belt',220,s.y+60,{w:420,h:30,rot:.06,color:'#8a8f9c'});s.P('belt',380,s.y+210,{w:420,h:30,rot:-.06,fx:true,color:'#8a8f9c'});s.down(300)},
+    s=>{s.P('slider',300,s.y+50,{w:520,h:14,size:180,rate:1.5,color:'#ff3fd0'});s.down(130)}
+  ];
+  const picked=parts.map(f=>[Math.random(),f]).sort((a,b)=>a[0]-b[0]).slice(0,3).map(p=>p[1]);
+  replaceMap(builtinMaps(s=>{for(const f of picked){f(s);s.funnel(100)}}).map);
+}
+function setDropping(on){dropping=on;$('dropChip').hidden=!on}
+function dropMarble(x,y){
+  if(room){setDropping(false);return}
+  if(!playing){startRace();marbles=[];$('play').textContent='■ Stop'}
+  if(marbles.length<500)marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[marbles.length%MARBLES.length],done:false,still:0});
+}
+$('dropChip').onclick=()=>setDropping(false);
+const TOOLS=[
+  ['tool:random','🎲','Random track','A new map with a finish, every time',randomTrack],
+  ['tool:mirror','🪞','Mirror map','Flip the whole map left to right',mirrorMap],
+  ['tool:rainbow','🌈','Rainbow colors','Color every piece',rainbowMap],
+  ['tool:drop','💧','Drop marbles','Tap anywhere to test your track',()=>{if(room){alert('Drop marbles works outside co-op.');return}setDropping(true)}]
+];
+{const head=document.createElement('button');head.className='group';head.textContent='🧰 Tools ▾';
+  head.setAttribute('aria-haspopup','true');head.setAttribute('aria-expanded','false');
+  head.onclick=()=>{
+    const was=openGroup===head;closeMenu();if(was)return;
+    openGroup=head;head.classList.add('open');head.setAttribute('aria-expanded','true');pickMenu.textContent='';
+    for(const [key,icon,label,help,run] of TOOLS){
+      if(isOff(key))continue;
+      const b=document.createElement('button'),big=document.createElement('b'),name=document.createElement('span');
+      big.textContent=icon;big.style.fontSize='34px';name.textContent=label;b.title=help;b.append(big,name);
+      b.onclick=()=>{closeMenu();run()};pickMenu.append(b);
+    }
+    pickMenu.style.gridTemplateColumns='';pickMenu.style.bottom='auto';pickMenu.hidden=false;
+    const r=head.getBoundingClientRect();
+    pickMenu.style.top=r.bottom+6+'px';pickMenu.style.left=Math.max(8,Math.min(r.left,innerWidth-pickMenu.offsetWidth-8))+'px';
+    pickMenu.style.maxHeight=innerHeight-r.bottom-16+'px';
+  };
+  $('pieces').prepend(head);
 }
 addEventListener('pointerdown',e=>{if(openGroup&&!pickMenu.contains(e.target)&&!openGroup.contains(e.target))closeMenu()},true);
 addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();if(openGroup&&e.key===' '&&e.target===document.body)closeMenu()});
@@ -1342,6 +1412,7 @@ $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
 $('factory').onclick=()=>{$('home').hidden=true;replaceMap(factoryMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
 const goHome=()=>{
+  setDropping(false);
   if(theirs)closeTheirs();
   if(room){leaveRoom();$('play').disabled=false;}
   if(raceOnly){exitRaceOnly();}
@@ -2035,6 +2106,7 @@ function judge(){
     guessBox(won?`✅ You called it! +${got} pts`:'❌ Not this time. Try again!',[['🔁 Race again',null,()=>{$('guess').hidden=true;startRace();fit()}],['Close',null,()=>$('guess').hidden=true]])},900);
 }
 function raceMap(m){
+  setDropping(false);
   $('maps').hidden=$('admin').hidden=$('net').hidden=$('coop').hidden=true;$('home').hidden=true;
   myMap=map;map=m;sel=null;group=[];raceOnly=true;raceSpeed=1;fit();startRace();fit();
 }
@@ -2126,12 +2198,15 @@ async function openTab(tab){
       ownerRow(boss_?'Your game':'The game',maps.length+' online maps'+(boss_?' · '+people.length+' named players · '+roles.length+' staff and testers':''));
     }else if(tab==='new'){
       const set=async change=>{const next={...gameCfg,...change};await fb.setDoc(fb.doc(fb.db,'settings','game'),next);gameCfg=next;await openTab('new')};
+      const toggle=key=>set({hidden:isOff(key)?gameCfg.hidden.filter(n=>n!==key):[...gameCfg.hidden,key]});
       ownerRow('🎯 Pick the winner',gameCfg.pick?'On: players pick a marble before each race':'Off',ownerButton(gameCfg.pick?'Turn off':'Turn on',()=>set({pick:!gameCfg.pick})));
       ownerRow('🎵 Music button',gameCfg.music?'Shown to everyone':'Removed for everyone',ownerButton(gameCfg.music?'Turn off':'Turn on',()=>set({music:!gameCfg.music})));
       for(const {name,map:m} of allMaps()){const off=gameCfg.hidden.includes(name);
         ownerRow((off?'🚫 ':'🗺️ ')+name,off?'Hidden from players':'Players can race it',
           ownerButton(off?'Show':'Hide',()=>set({hidden:off?gameCfg.hidden.filter(n=>n!==name):[...gameCfg.hidden,name]})),
           ownerButton('▶ Test',async()=>{$('owner').hidden=true;raceMap(m)})).prepend(mapThumb(m))}
+      ownerRow('⬡ New shapes','Heart, hexagon, arrow and cross',ownerButton(isOff('tool:shapes')?'Show':'Hide',()=>toggle('tool:shapes')));
+      for(const [key,icon,label,help] of TOOLS)ownerRow(icon+' '+label,isOff(key)?'Hidden from players':help,ownerButton(isOff(key)?'Show':'Hide',()=>toggle(key)));
       ownerRow('My score','⭐ '+score.points+' points · best streak '+score.best,
         ownerButton('+500 points',async()=>{score.points+=500;saveScore();await openTab('new')}),
         ownerButton('Reset',async()=>{score.points=score.streak=score.best=0;saveScore();await openTab('new')},true));
@@ -2153,6 +2228,8 @@ async function openTab(tab){
           ownerButton('Make admin',async()=>{await fb.setDoc(fb.doc(fb.db,'roles',d.id),{role:'admin'});ownerSay(old+' is now an admin.')},true)).append(name)}
     }else{
       const rooms=await readAll('rooms');if(run!==tabRun)return;
+      if(role==='owner'&&rooms.length)ownerRow('Every co-op room',rooms.length+' open',
+        ownerButton('Close all rooms',async()=>{await Promise.all(rooms.map(d=>fb.deleteDoc(fb.doc(fb.db,'rooms',d.id))));openTab(tab)},true));
       for(const d of rooms){const v=d.data();
         ownerRow('Room '+d.id,(v.race?'Racing now':'Building')+' · '+((v.co||[]).length)+' co-owner(s)',
           ownerButton('Join',async()=>{$('owner').hidden=true;if(room)leaveRoom();$('coopCode').value=d.id;$('coop').hidden=false;await enterRoom(false)}),
