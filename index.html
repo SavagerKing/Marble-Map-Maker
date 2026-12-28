@@ -64,6 +64,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <div id="announce" hidden></div>
   <button id="ownerBtn" hidden>👑 Owner panel</button>
   <div id="score"></div>
+  <button id="trophyBtn">🏅 Trophies</button>
   <button id="musicBtn">🎵 Music off</button>
   <button id="shareBtn">📤 Share</button>
   <button id="adminBtn">🛡️ Dashboard</button>
@@ -261,6 +262,7 @@ body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn):not(#muteBt
     <div><button id="copy">Copy</button> <button id="load">Load</button> <button id="close">Close</button> <span id="msg"></span></div>
   </div>
 </div>
+<div id="toybar" aria-label="Tools"></div>
 <div id="props"></div>
 
 <style>
@@ -361,6 +363,16 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #score{z-index:1;font-size:15px;font-weight:700;color:#ffe27a;max-width:92vw}
 #guess{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:8;width:max-content;max-width:94vw;background:#0b1630f2;border:2px solid #ffd400;border-radius:16px;padding:14px;text-align:center;color:#fff}
 #guess[hidden]{display:none}
+#toybar{display:flex;flex:none;gap:6px;padding:6px 10px;overflow-x:auto;background:#141724;border-top:1px solid #2c3247;justify-content:safe center}
+#toybar button{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none;min-width:66px;padding:5px 8px;font-size:11px;font-weight:700}
+#toybar button b{font-size:20px;line-height:1.1}
+body.racing #toybar button:not(.look),body.cracing #toybar button:not(.look){display:none}
+#trophies{position:fixed;inset:0;z-index:11;background:#061634f7;overflow:auto;padding:16px;text-align:center;color:#fff}
+#trophies[hidden]{display:none}
+#trophyList{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-width:760px;margin:14px auto}
+.trophy{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:14px;background:#ffffff10;border:2px solid #ffffff20}
+.trophy b{font-size:34px}.trophy span{font-weight:800}.trophy small{color:#aab}
+.trophy.got{border-color:#ffd400;background:#ffd4001f}
 #mapsRandom{margin-bottom:12px;font-size:18px;font-weight:700}
 #maps{position:fixed;inset:0;z-index:11;background:#061634f7;overflow:auto;padding:16px;text-align:center;color:#fff}
 #maps[hidden]{display:none}
@@ -380,6 +392,7 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 <div id="winner" hidden></div>
 <button id="dropChip" hidden>💧 Tap to drop marbles · press here when done</button>
 <div id="guess" hidden></div>
+<div id="trophies" hidden><h2 id="trophyHead">🏅 Trophies</h2><div id="trophyList"></div><button id="trophyClose">Close</button></div>
 <div id="maps" hidden><h2>🗺️ Pick a map</h2><button id="mapsRandom">🎲 Random map</button><div id="mapsList"></div><button id="mapsClose">Close</button></div>
 <div id="pickMenu" hidden></div>
 <script src="firebase-config.js"></script>
@@ -693,7 +706,7 @@ function release(){
 }
 let ticks=0;
 function startRace(){
-  closeMenu();soloTime=0;
+  closeMenu();soloTime=0;score.races=(score.races||0)+1;score.built=Math.max(score.built||0,raceOnly?0:map.items.length);saveScore();
   playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;followed=null;picking=false;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
@@ -782,7 +795,7 @@ function step(dt){
       m.pipe=null}
     const tube=tubes.find(t=>Math.hypot(m.x-t.pts[0][0],m.y-t.pts[0][1])<R+11);
     if(tube){m.pipe={o:tube.o,s:0};sfx.tube=1;continue}
-    let gravity=700;
+    let gravity=moonMode&&!room?180:700;
     for(const z of zones){
       const [lx,ly]=toLocal(z,m.x,m.y);if(Math.abs(lx)>z.w/2||Math.abs(ly)>z.h/2)continue;
       const cs=Math.cos(z.rot),sn_=Math.sin(z.rot);
@@ -997,8 +1010,16 @@ function draw(){
   for(const [o,x,y,rot] of moved){o.x=x;o.y=y;o.rot=rot} // put the real positions back
   const eased=marbles.filter(m=>m.ox||m.oy);
   for(const m of eased){m.x+=m.ox;m.y+=m.oy}
+  if(trails){ctx.save();ctx.lineCap='round';
+    for(const m of marbles){if(m.dead||m.wait){m.tr=null;continue}const t=m.tr??=[],prev=t[t.length-1];
+      if(prev&&Math.hypot(prev[0]-m.x,prev[1]-m.y)>60)t.length=0;t.push([m.x,m.y]);if(t.length>14)t.shift();
+      ctx.strokeStyle=m.color;for(let i=1;i<t.length;i++){ctx.globalAlpha=i/t.length*.55;ctx.lineWidth=R*2*i/t.length;ctx.beginPath();ctx.moveTo(...t[i-1]);ctx.lineTo(...t[i]);ctx.stroke()}}
+    ctx.restore()}
   for(const m of marbles){if(m.dead||m.wait)continue;ctx.fillStyle=m.color;ctx.beginPath();ctx.arc(m.x,m.y,R,0,TAU);ctx.fill()}
   ctx.fillStyle='#ffffffaa';ctx.beginPath();for(const m of marbles){if(m.dead||m.wait)continue;ctx.moveTo(m.x,m.y-2.5);ctx.arc(m.x-2.3,m.y-2.5,2,0,TAU)}ctx.fill();
+  if(faces)for(const m of marbles){if(m.dead||m.wait)continue;const l=Math.max(60,Math.hypot(m.vx,m.vy)),px=m.vx/l,py=m.vy/l;
+    for(const side of [-2.7,2.7]){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(m.x+side,m.y-1,2.6,0,TAU);ctx.fill();ctx.fillStyle='#000';ctx.beginPath();ctx.arc(m.x+side+px,m.y-1+py,1.3,0,TAU);ctx.fill()}
+    ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.beginPath();ctx.arc(m.x,m.y+1.8,2.6,.2,Math.PI-.2);ctx.stroke()}
   for(const m of eased){m.x-=m.ox;m.y-=m.oy;m.ox*=.82;m.oy*=.82;if(Math.abs(m.ox)+Math.abs(m.oy)<.3)m.ox=m.oy=0}
   drawRings(ctx);
   if(!playing){
@@ -1060,6 +1081,7 @@ cv.addEventListener('pointerdown',e=>{
   if(pointers.size===2){stopHold();const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:view.z,w:world([(a[0]+b[0])/2,(a[1]+b[1])/2])};drag=null;return}
   const [x,y]=world(s);
   if(dropping&&e.button===0&&$('home').hidden&&!raceOnly){dropMarble(x,y);return}
+  if(booming&&e.button===0&&playing&&!raceOnly&&!room){boom(x,y);return}
   if(picking&&playing){ // nearest marble to the tap
     let best=null,near=28/view.z;
     marbles.forEach((m,i)=>{if(m.dead||m.wait)return;const d=Math.hypot(m.x-x,m.y-y);if(d<near){near=d;best=i}});
@@ -1246,37 +1268,75 @@ function randomTrack(){
   const picked=parts.map(f=>[Math.random(),f]).sort((a,b)=>a[0]-b[0]).slice(0,3).map(p=>p[1]);
   replaceMap(builtinMaps(s=>{for(const f of picked){f(s);s.funnel(100)}}).map);
 }
-function setDropping(on){dropping=on;$('dropChip').hidden=!on}
+function setDropping(on){dropping=on;if(on)booming=false;$('dropChip').hidden=!on;if($('toybar').children.length)renderTools()}
 function dropMarble(x,y){
   if(room){setDropping(false);return}
   if(!playing){startRace();marbles=[];$('play').textContent='■ Stop'}
+  score.drops=(score.drops||0)+1;saveScore();
   if(marbles.length<500)marbles.push({x,y,vx:(Math.random()-.5)*20,vy:0,color:MARBLES[marbles.length%MARBLES.length],done:false,still:0});
 }
 $('dropChip').onclick=()=>setDropping(false);
+function confetti(){for(let i=0;i<140;i++){const b=document.createElement('i');b.className='confetti';b.style.cssText=`left:${Math.random()*100}vw;background:${MARBLES[i%MARBLES.length]};animation-delay:${Math.random()*.5}s;animation-duration:${1.6+Math.random()*1.6}s`;document.body.append(b);setTimeout(()=>b.remove(),3800)}}
 const TOOLS=[
   ['tool:random','🎲','Random track','A new map with a finish, every time',randomTrack],
   ['tool:mirror','🪞','Mirror map','Flip the whole map left to right',mirrorMap],
   ['tool:rainbow','🌈','Rainbow colors','Color every piece',rainbowMap],
-  ['tool:drop','💧','Drop marbles','Tap anywhere to test your track',()=>{if(room){alert('Drop marbles works outside co-op.');return}setDropping(true)}]
+  ['tool:drop','💧','Drop marbles','Tap anywhere to test your track',()=>{if(room){alert('Drop marbles works outside co-op.');return}setDropping(!dropping)}]
 ];
-{const head=document.createElement('button');head.className='group';head.textContent='🧰 Tools ▾';
-  head.setAttribute('aria-haspopup','true');head.setAttribute('aria-expanded','false');
-  head.onclick=()=>{
-    const was=openGroup===head;closeMenu();if(was)return;
-    openGroup=head;head.classList.add('open');head.setAttribute('aria-expanded','true');pickMenu.textContent='';
-    for(const [key,icon,label,help,run] of TOOLS){
-      if(isOff(key))continue;
-      const b=document.createElement('button'),big=document.createElement('b'),name=document.createElement('span');
-      big.textContent=icon;big.style.fontSize='34px';name.textContent=label;b.title=help;b.append(big,name);
-      b.onclick=()=>{closeMenu();run()};pickMenu.append(b);
-    }
-    pickMenu.style.gridTemplateColumns='';pickMenu.style.bottom='auto';pickMenu.hidden=false;
-    const r=head.getBoundingClientRect();
-    pickMenu.style.top=r.bottom+6+'px';pickMenu.style.left=Math.max(8,Math.min(r.left,innerWidth-pickMenu.offsetWidth-8))+'px';
-    pickMenu.style.maxHeight=innerHeight-r.bottom-16+'px';
-  };
-  $('pieces').prepend(head);
+/* the last two entries: still shown while watching a race, and whether a switch is on */
+let trails=false,faces=false,moonMode=false,booming=false;
+const soloOnly=f=>()=>{if(room){alert('That one works outside co-op.');return}f()};
+TOOLS.push(
+  ['tool:boom','💥','Boom','Tap to blast marbles away',soloOnly(()=>{booming=!booming;if(booming)setDropping(false)}),false,()=>booming],
+  ['tool:moon','🌙','Moon mode','Floaty low gravity',soloOnly(()=>moonMode=!moonMode),true,()=>moonMode],
+  ['tool:trails','☄️','Trails','Marbles leave a tail',()=>trails=!trails,true,()=>trails],
+  ['tool:faces','👀','Faces','Give the marbles eyes',()=>faces=!faces,true,()=>faces],
+  ['tool:party','🎆','Party','Fireworks!',()=>{confetti();[392,523,659,784,1047,1319].forEach((f,i)=>beep(f,.2,'square',i*.08))},true],
+  ['tool:sky','🎨','Backdrop','Change the background color',()=>{const list=['#000000','#0b1a3a','#2a0a3d','#06301f','#3a1205'],next=clone(map);next.bg=list[(list.indexOf(map.bg)+1)%list.length];replaceMap(next);$('bg').value=map.bg},false],
+  ['tool:photo','📸','Photo','Save a picture of your track',()=>cv.toBlob(blob=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='my marble track.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}),true]
+);
+function renderTools(){
+  const bar=$('toybar');bar.textContent='';
+  for(const [key,icon,label,help,run,look,on] of TOOLS){
+    if(isOff(key))continue;
+    const b=document.createElement('button'),big=document.createElement('b'),name=document.createElement('span');
+    big.textContent=icon;name.textContent=label;b.title=help;b.dataset.tool=key;b.append(big,name);
+    b.classList.toggle('look',!!look);b.classList.toggle('on',!!(on&&on())||(key==='tool:drop'&&dropping));
+    b.onclick=()=>{run();renderTools()};bar.append(b);
+  }
 }
+// a switch the owner turns off stops working straight away
+function toolsChanged(){
+  if(isOff('tool:moon'))moonMode=false;if(isOff('tool:trails'))trails=false;if(isOff('tool:faces'))faces=false;
+  if(isOff('tool:boom'))booming=false;if(isOff('tool:drop'))setDropping(false);
+  $('trophyBtn').hidden=isOff('tool:trophies')||!$('starter').hidden;renderTools();
+}
+function boom(x,y){
+  if(!playing||room)return;
+  for(const m of marbles){const dx=m.x-x,dy=m.y-y,d=Math.hypot(dx,dy)||1;if(d<160&&!m.pipe&&!m.wait){const k=(160-d)*7;m.vx+=dx/d*k;m.vy+=dy/d*k-120}}
+  rings.push({x,y,color:'#ffb000',at:performance.now()});score.booms=(score.booms||0)+1;saveScore();
+}
+/* ---------- trophies ---------- */
+const TROPHIES=[
+  ['🏁','First race','Start a race',()=>score.races>=1],
+  ['🔟','Racer','Start 10 races',()=>score.races>=10],
+  ['🎯','Good guess','Pick a winner',()=>score.wins>=1],
+  ['🔮','Fortune teller','Win 3 picks in a row',()=>score.best>=3],
+  ['💧','Rain maker','Drop 25 marbles',()=>score.drops>=25],
+  ['💥','Kaboom','Use Boom 10 times',()=>score.booms>=10],
+  ['🏗️','Builder','Make a map with 30 pieces',()=>score.built>=30],
+  ['📅','Regular','Play 3 days in a row',()=>score.days>=3],
+  ['💎','Pro','Reach 800 points',()=>score.points>=800],
+  ['👑','Legend','Reach 2000 points',()=>score.points>=2000]
+];
+function showTrophies(){
+  const list=$('trophyList');list.textContent='';let got=0;
+  for(const [icon,name,how,done] of TROPHIES){const d=!!done();got+=d;
+    const card=document.createElement('div'),big=document.createElement('b'),t=document.createElement('span'),sm=document.createElement('small');
+    card.className='trophy'+(d?' got':'');big.textContent=d?icon:'🔒';t.textContent=name;sm.textContent=how;card.append(big,t,sm);list.append(card)}
+  $('trophyHead').textContent='🏅 Trophies '+got+' / '+TROPHIES.length;$('trophies').hidden=false;
+}
+$('trophyBtn').onclick=showTrophies;$('trophyClose').onclick=()=>$('trophies').hidden=true;
 addEventListener('pointerdown',e=>{if(openGroup&&!pickMenu.contains(e.target)&&!openGroup.contains(e.target))closeMenu()},true);
 addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();if(openGroup&&e.key===' '&&e.target===document.body)closeMenu()});
 addEventListener('resize',closeMenu);
@@ -1396,6 +1456,7 @@ function drawHome(){
 }
 // show either the first menu or the two ways to start editing
 function menu(choosing){
+  $('trophyBtn').hidden=choosing||isOff('tool:trophies');
   for(const id of ['edit','online','quick'])$(id).hidden=choosing;
   $('linked').hidden=choosing||!new URLSearchParams(location.search).get('map');
   for(const id of ['starter','factory','scratch','back'])$(id).hidden=!choosing;
@@ -2099,7 +2160,7 @@ function askGuess(){
 function judge(){
   if(!raceOnly||!guess)return;
   const won=order[0].c===guess.c;let got=0;
-  if(won){score.streak++;score.best=Math.max(score.best,score.streak);got=guess.worth+(score.streak-1)*10;score.points+=got}else score.streak=0;
+  if(won){score.wins=(score.wins||0)+1;score.streak++;score.best=Math.max(score.best,score.streak);got=guess.worth+(score.streak-1)*10;score.points+=got}else score.streak=0;
   guess=null;saveScore();
   setTimeout(()=>{if(!raceOnly)return;
     [won?880:200,won?1320:150].forEach((f,i)=>beep(f,.3,'square',i*.15));
@@ -2152,7 +2213,7 @@ function listenSettings(){
   fb.onSnapshot(fb.doc(fb.db,'settings','announce'),d=>{const t=d.exists()?String(d.data().text||''):'';$('announce').textContent=t?'📣 '+t:'';$('announce').hidden=!t},()=>{});
   fb.onSnapshot(fb.doc(fb.db,'settings','game'),d=>{const v=d.exists()?d.data():{};
     gameCfg={hidden:Array.isArray(v.hidden)?v.hidden:[],pick:v.pick!==false,music:v.music!==false};
-    $('musicBtn').hidden=!gameCfg.music;if(!gameCfg.music){music=false;$('musicBtn').textContent='🎵 Music off'}},()=>{});
+    $('musicBtn').hidden=!gameCfg.music;toolsChanged();if(!gameCfg.music){music=false;$('musicBtn').textContent='🎵 Music off'}},()=>{});
   fb.onSnapshot(fb.doc(fb.db,'settings','featured'),d=>{featured=d.exists()?String(d.data().id||''):''},()=>{});
 }
 function ownerShow(){
@@ -2197,7 +2258,7 @@ async function openTab(tab){
       const [maps,people,roles]=await Promise.all([readAll('maps'),boss_?readAll('profiles'):[],boss_?readAll('roles'):[]]);if(run!==tabRun)return;
       ownerRow(boss_?'Your game':'The game',maps.length+' online maps'+(boss_?' · '+people.length+' named players · '+roles.length+' staff and testers':''));
     }else if(tab==='new'){
-      const set=async change=>{const next={...gameCfg,...change};await fb.setDoc(fb.doc(fb.db,'settings','game'),next);gameCfg=next;await openTab('new')};
+      const set=async change=>{const next={...gameCfg,...change};await fb.setDoc(fb.doc(fb.db,'settings','game'),next);gameCfg=next;toolsChanged();await openTab('new')};
       const toggle=key=>set({hidden:isOff(key)?gameCfg.hidden.filter(n=>n!==key):[...gameCfg.hidden,key]});
       ownerRow('🎯 Pick the winner',gameCfg.pick?'On: players pick a marble before each race':'Off',ownerButton(gameCfg.pick?'Turn off':'Turn on',()=>set({pick:!gameCfg.pick})));
       ownerRow('🎵 Music button',gameCfg.music?'Shown to everyone':'Removed for everyone',ownerButton(gameCfg.music?'Turn off':'Turn on',()=>set({music:!gameCfg.music})));
@@ -2207,9 +2268,10 @@ async function openTab(tab){
           ownerButton('▶ Test',async()=>{$('owner').hidden=true;raceMap(m)})).prepend(mapThumb(m))}
       ownerRow('⬡ New shapes','Heart, hexagon, arrow and cross',ownerButton(isOff('tool:shapes')?'Show':'Hide',()=>toggle('tool:shapes')));
       for(const [key,icon,label,help] of TOOLS)ownerRow(icon+' '+label,isOff(key)?'Hidden from players':help,ownerButton(isOff(key)?'Show':'Hide',()=>toggle(key)));
+      ownerRow('🏅 Trophies',isOff('tool:trophies')?'Hidden from players':'On the home screen',ownerButton(isOff('tool:trophies')?'Show':'Hide',()=>toggle('tool:trophies')));
       ownerRow('My score','⭐ '+score.points+' points · best streak '+score.best,
         ownerButton('+500 points',async()=>{score.points+=500;saveScore();await openTab('new')}),
-        ownerButton('Reset',async()=>{score.points=score.streak=score.best=0;saveScore();await openTab('new')},true));
+        ownerButton('Reset',async()=>{score.points=score.streak=score.best=score.wins=score.races=score.drops=score.booms=score.built=0;saveScore();await openTab('new')},true));
     }else if(tab==='maps'){
       const maps=(await readAll('maps')).sort((a,b)=>millis(b.data().at)-millis(a.data().at));if(run!==tabRun)return;
       for(const d of maps){const m=d.data(),name=ownerInput(String(m.title),40,'Map name'),star=featured===d.id,boss_=role==='owner';
@@ -2270,7 +2332,7 @@ $('ownerClose').onclick=()=>$('owner').hidden=true;
 for(const b of $('ownerTabs').children)b.onclick=()=>openTab(b.dataset.tab);
 
 let saved=null;try{const s=localStorage.getItem(KEY);if(s)saved=clean(JSON.parse(s))}catch(e){}
-map=saved||demoMap();$('bg').value=map.bg;commit();props();
+map=saved||demoMap();$('bg').value=map.bg;commit();props();renderTools();
 requestAnimationFrame(t=>{fit();loop(t)});
 </script>
 </body>
