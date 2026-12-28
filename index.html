@@ -51,6 +51,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 <div id="home">
   <canvas id="homebg" aria-hidden="true"></canvas>
   <h1>Marble Map Maker</h1>
+  <button id="linked" hidden>🔗 Play the shared map</button>
+  <button id="quick">🏁 Quick Race</button>
   <button id="edit">Edit</button>
   <button id="online" disabled>Online<span>Work in progress</span></button>
   <button id="coopBtn" hidden>👥 Co-op</button>
@@ -61,6 +63,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <button id="back" hidden>← Back</button>
   <div id="announce" hidden></div>
   <button id="ownerBtn" hidden>👑 Owner panel</button>
+  <div id="score"></div>
+  <button id="musicBtn">🎵 Music off</button>
   <button id="shareBtn">📤 Share</button>
   <button id="adminBtn">🛡️ Dashboard</button>
   <div id="roleTag" hidden></div>
@@ -349,6 +353,14 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #owner input{flex:1 1 100%;background:#0c0d11;border:1px solid #383d4b;border-radius:8px;padding:7px}
 #winner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;font-size:clamp(28px,7vw,60px);font-weight:900;text-shadow:0 3px 0 #000,0 0 30px #000;white-space:nowrap}
 #winner[hidden]{display:none}
+#home #quick,#home #linked{width:min(330px,86vw);min-height:60px;font-size:24px;font-weight:800;border-radius:14px;background:linear-gradient(#ff6b6b,#d62f2f);border-color:#ffb0b0;color:#fff}
+#home #linked{background:linear-gradient(#ffd84d,#f0a500);color:#2a1c00}
+#home #musicBtn{font-size:14px}
+#score{z-index:1;font-size:15px;font-weight:700;color:#ffe27a;max-width:92vw}
+#guess{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:8;width:max-content;max-width:94vw;background:#0b1630f2;border:2px solid #ffd400;border-radius:16px;padding:14px;text-align:center;color:#fff}
+#guess[hidden]{display:none}
+#guess div{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px}
+#guess .chip{width:42px;height:42px;border-radius:50%;border:3px solid #fff;padding:0}
 .confetti{position:fixed;top:-12px;width:8px;height:12px;z-index:13;pointer-events:none;animation:fall linear forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
 </style>
@@ -360,6 +372,7 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
   <button id="ownerClose">Close</button>
 </div>
 <div id="winner" hidden></div>
+<div id="guess" hidden></div>
 <div id="pickMenu" hidden></div>
 <script src="firebase-config.js"></script>
 <script>
@@ -608,6 +621,7 @@ function startRace(){
   playing=true;time=0;phase=new WeakMap();order=[];rings=[];sel=null;ticks=0;followed=null;picking=false;marbles=spawn();
   if(raceOnly){
     document.body.classList.add('racing');
+    askGuess();
     // hide most toolbar controls in online race mode
     for(const id of ['undo','redo','snap','fit','bg','paint','paintAll','savesBtn','codeBtn','demo','clear','speed']){const el=$(id);if(el)el.hidden=true;}
     $('pieces').style.display='none';
@@ -623,6 +637,7 @@ function stopRace(){
 }
 function exitRaceOnly(){
   document.body.classList.remove('racing');
+  guessing=false;guess=null;$('guess').hidden=true;
   raceOnly=false;playing=false;marbles=[];order=[];rings=[];
   if(myMap){map=myMap;myMap=null;sel=null}
   $('play').textContent='▶ Play';$('play').disabled=false;$('play').classList.remove('on');
@@ -650,8 +665,10 @@ function colliders(dt){
 function bounce(m,nx,ny,depth,svx,svy,e){
   m.x+=nx*depth;m.y+=ny*depth;
   const vn=(m.vx-svx)*nx+(m.vy-svy)*ny;
+  if(vn<-110){sfx.hit=Math.max(sfx.hit,-vn);if(e>.7)sfx.boing=1;else if(e===.6)sfx.peg=1}
   if(vn<0){const j=-(1+(vn<-60?e:0))*vn;m.vx+=j*nx;m.vy+=j*ny}
 }
+let sfx={hit:0},sfxAt={};
 /* a marble that gets crushed, or forced through a wall, pops instead of phasing through */
 let rings=[];
 const RINGTIME=600;
@@ -688,7 +705,7 @@ function step(dt){
         continue}
       m.pipe=null}
     const tube=tubes.find(t=>Math.hypot(m.x-t.pts[0][0],m.y-t.pts[0][1])<R+11);
-    if(tube){m.pipe={o:tube.o,s:0};continue}
+    if(tube){m.pipe={o:tube.o,s:0};sfx.tube=1;continue}
     let gravity=700;
     for(const z of zones){
       const [lx,ly]=toLocal(z,m.x,m.y);if(Math.abs(lx)>z.w/2||Math.abs(ly)>z.h/2)continue;
@@ -703,7 +720,7 @@ function step(dt){
       else if(z.type==='mud'){const k=Math.max(0,1-z.power*2*dt);m.vx*=k;m.vy*=k}
       else if(z.type==='portal'&&exits.length&&!(m.cool>time)&&Math.hypot(lx,ly)<z.w/2){
         const out=exits.find(x=>x.color===z.color)||exits[0],turn=out.rot-z.rot,a=Math.cos(turn),b=Math.sin(turn),vx=m.vx;
-        m.x=out.x;m.y=out.y;m.vx=vx*a-m.vy*b;m.vy=vx*b+m.vy*a;m.cool=time+.4;delete m.lx}
+        sfx.warp=1;m.x=out.x;m.y=out.y;m.vx=vx*a-m.vy*b;m.vy=vx*b+m.vy*a;m.cool=time+.4;delete m.lx}
     }
     if(m.dead)continue;
     m.vy+=gravity*dt;m.vx*=.9995;
@@ -736,7 +753,7 @@ function step(dt){
     m.lx=m.x;m.ly=m.y;
     if(!m.done){
       const f=finishes.find(f=>{const [x,y]=toLocal(f,m.x,m.y);return Math.abs(x)<f.w/2&&Math.abs(y)<f.h/2});
-      if(f&&!m.inside){m.laps=(m.laps||0)+1;if(m.laps>=f.laps){m.done=true;order.push({c:m.color,t:time});if($('home').hidden)board()}}
+      if(f&&!m.inside){m.laps=(m.laps||0)+1;if(m.laps>=f.laps){m.done=true;order.push({c:m.color,t:time});if($('home').hidden){board();if(order.length===1)judge()}}}
       m.inside=!!f;
     }
     // nudge marbles that get stuck balancing on something
@@ -939,7 +956,7 @@ $('viewBtn').onclick=()=>{if(followed!==null||picking){followed=null;picking=fal
 function loop(t){
   const dt=Math.min(.033,(t-prevT)/1000||0);prevT=t;
   if(room&&room.stash)raceFrame(dt);
-  else if(playing){soloTime+=dt*raceSpeed;for(;soloTime>=DT;soloTime-=DT)step(DT)} else advance(dt);
+  else if(playing){if(!guessing){soloTime+=dt*raceSpeed;for(;soloTime>=DT;soloTime-=DT)step(DT)}} else advance(dt);
   followCamera();funFrame();draw();if(!$('home').hidden){runDemo(dt);drawHome()}
   requestAnimationFrame(loop);
 }
@@ -1245,7 +1262,8 @@ function drawHome(){
 }
 // show either the first menu or the two ways to start editing
 function menu(choosing){
-  for(const id of ['edit','online'])$(id).hidden=choosing;
+  for(const id of ['edit','online','quick'])$(id).hidden=choosing;
+  $('linked').hidden=choosing||!new URLSearchParams(location.search).get('map');
   for(const id of ['starter','factory','scratch','back'])$(id).hidden=!choosing;
   // only offered when there is work of your own that a fresh start would replace
   const now=JSON.stringify(map.items),own=map.items.length&&now!==JSON.stringify(demoMap().items);
@@ -1521,7 +1539,9 @@ function mapRow(id,m){
     };
     if(race)askRaceName(go); else go();
   };
-  btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));shown.onclick=()=>open(true);shown.title='Race this map';
+  btn('▶ Race',()=>open(true));btn('Edit',()=>open(false));
+  btn('🔗 Link',async e=>{const url=location.origin+location.pathname+'?map='+id,b=e.target;
+    try{await navigator.clipboard.writeText(url);b.textContent='✅ Copied'}catch(x){prompt('Copy this link',url)}});shown.onclick=()=>open(true);shown.title='Race this map';
   if(role==='owner'||m.uid===account.uid){
     let sure=false;
     btn('Delete',async e=>{if(!sure){sure=true;e.target.textContent='Really delete?';return}
@@ -1877,12 +1897,12 @@ function follow(){
 
 /* ---------- the fun stuff: winner confetti, sounds, share ---------- */
 const COLORNAMES=['Red','Orange','Yellow','Green','Cyan','Blue','Purple','Pink','White','Grey','Brown','Olive'];
-let muted=false,audio=null,heard=0,popped=0,lastBeep=0,bits=[];
+let wasRacing=false,muted=false,audio=null,heard=0,popped=0,lastBeep=0,bits=[];
 try{muted=localStorage.getItem(KEY+'.mute')==='1'}catch(e){}
-function beep(freq,time,type='triangle',when=0){
+function beep(freq,time,type='triangle',when=0,slide=0,vol=.08){
   if(muted||!audio)return;
   const t=audio.currentTime+when,o=audio.createOscillator(),g=audio.createGain();
-  o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+time);
+  o.type=type;o.frequency.setValueAtTime(freq,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+time);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+time);
   o.connect(g).connect(audio.destination);o.start(t);o.stop(t+time);
 }
 addEventListener('pointerdown',()=>{try{audio??=new AudioContext();audio.resume()}catch(e){}},true);
@@ -1895,12 +1915,20 @@ function celebrate(color){
   for(let i=0;i<140;i++){const b=document.createElement('i');b.className='confetti';b.style.cssText=`left:${Math.random()*100}vw;background:${MARBLES[i%MARBLES.length]};animation-delay:${Math.random()*.5}s;animation-duration:${1.6+Math.random()*1.6}s`;document.body.append(b);setTimeout(()=>b.remove(),3800)}
 }
 function funFrame(){
-  if(!playing||!$('home').hidden){heard=order.length;popped=rings.length;if(!playing)$('winner').hidden=true;return}
+  if(!playing||!$('home').hidden){heard=order.length;popped=rings.length;if(!playing){$('winner').hidden=true;wasRacing=false}sfx={hit:0};return}
   if(order.length>heard){
     if(heard===0)celebrate(order[0].c);
     else if(performance.now()-lastBeep>90){beep(880,.08);lastBeep=performance.now()}
   }
   if(rings.length>popped)beep(120,.15,'square');
+  if(!wasRacing){wasRacing=true;[392,523,784].forEach((f,i)=>beep(f,.16,'square',i*.12))}
+  const now=performance.now(),play=(k,gap,f)=>{if(sfx[k]&&!(now-sfxAt[k]<gap)){sfxAt[k]=now;f()}};
+  play('boing',110,()=>beep(220,.18,'sine',0,660));
+  play('warp',200,()=>beep(1200,.25,'sine',0,200));
+  play('tube',120,()=>beep(160,.22,'sine',0,520));
+  play('peg',70,()=>beep(900+Math.random()*600,.05,'sine'));
+  play('hit',60,()=>beep(180+Math.random()*120,.04,'triangle',0,0,Math.min(.06,sfx.hit/9000)));
+  sfx={hit:0};
   heard=order.length;popped=rings.length;
 }
 const muteText=()=>$('muteBtn').textContent=muted?'🔇':'🔊';
@@ -1911,6 +1939,59 @@ $('shareBtn').onclick=async()=>{
     await navigator.clipboard.writeText(url);$('shareBtn').textContent='✅ Link copied';setTimeout(()=>$('shareBtn').textContent='📤 Share',2000)}
   catch(e){}
 };
+/* ---------- pick the winner: points, streaks, a daily visit count. Kept in this browser ---------- */
+var guessing=false,guess=null;
+let score={points:0,streak:0,best:0,days:0,last:''};
+try{score={...score,...JSON.parse(localStorage.getItem(KEY+'.score'))}}catch(e){}
+const saveScore=()=>{try{localStorage.setItem(KEY+'.score',JSON.stringify(score))}catch(e){}showScore()};
+const rankName=()=>score.points>=2000?'👑 Legend':score.points>=800?'💎 Pro':score.points>=250?'🥈 Racer':'🥉 Rookie';
+function showScore(){$('score').textContent=`${rankName()} · ⭐ ${score.points} pts · 🔥 ${score.streak} win streak · 📅 day ${score.days}`}
+const dayText=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+{const now=new Date(),y=new Date(now);y.setDate(y.getDate()-1);
+  if(score.last!==dayText(now)){score.days=score.last===dayText(y)?score.days+1:1;score.last=dayText(now);score.points+=Math.min(score.days,7)*5;saveScore()}else showScore()}
+function guessBox(title,buttons){
+  const box=$('guess');box.textContent='';box.hidden=false;
+  const h=document.createElement('b');h.textContent=title;box.append(h);
+  const row=document.createElement('div');box.append(row);
+  for(const [text,color,f] of buttons){const b=document.createElement('button');b.textContent=text;if(color){b.style.background=color;b.className='chip';b.title=b.ariaLabel=COLORNAMES[MARBLES.indexOf(color)]||color}b.onclick=f;row.append(b)}
+}
+function askGuess(){
+  const colors=[...new Set(marbles.map(m=>m.color))];guess=null;
+  if(colors.length<2){guessing=false;$('guess').hidden=true;return}
+  guessing=true;
+  guessBox('🎯 Who will win? Pick a marble!',[...colors.map(c=>['',c,()=>{guess={c,worth:colors.length*10};guessing=false;$('guess').hidden=true}]),['Skip',null,()=>{guessing=false;$('guess').hidden=true}]]);
+}
+function judge(){
+  if(!raceOnly||!guess)return;
+  const won=order[0].c===guess.c;let got=0;
+  if(won){score.streak++;score.best=Math.max(score.best,score.streak);got=guess.worth+(score.streak-1)*10;score.points+=got}else score.streak=0;
+  guess=null;saveScore();
+  setTimeout(()=>{if(!raceOnly)return;
+    [won?880:200,won?1320:150].forEach((f,i)=>beep(f,.3,'square',i*.15));
+    guessBox(won?`✅ You called it! +${got} pts`:'❌ Not this time. Try again!',[['🔁 Race again',null,()=>{$('guess').hidden=true;startRace();fit()}],['Close',null,()=>$('guess').hidden=true]])},900);
+}
+$('quick').onclick=()=>{
+  const map1=Math.random()<.5?demoMap():factoryMap();
+  $('admin').hidden=$('net').hidden=$('coop').hidden=true;$('home').hidden=true;
+  myMap=map;map=map1;sel=null;group=[];raceOnly=true;raceSpeed=1;fit();startRace();fit();
+};
+// a link like ?map=abc opens straight to that shared map
+let linked=new URLSearchParams(location.search).get('map')||'';
+$('linked').hidden=!linked;
+$('linked').onclick=async()=>{
+  await ready;
+  if(!canOnline()){$('adminBtn').click();return}
+  try{const d=await fb.getDoc(fb.doc(fb.db,'maps',linked));if(!d.exists())throw 0;
+    mapRow(d.id,d.data()).querySelector('.map-actions button').click()}
+  catch(e){$('linked').textContent='That map is gone';}
+};
+/* a small looping tune, off until you ask for it */
+let music=false,note=0;
+$('musicBtn').onclick=()=>{music=!music;$('musicBtn').textContent=music?'🎵 Music on':'🎵 Music off'};
+setInterval(()=>{if(!music||document.hidden)return;const tune=[262,330,392,523,392,330,294,370,440,587,440,370,220,262,330,440,330,262,196,247,294,392,294,247];
+  beep(tune[note%tune.length],.3,'triangle',0,0,.035);if(note%6===0)beep(tune[note%tune.length]/2,.9,'sine',0,0,.05);note++},230);
+addEventListener('click',e=>{if(e.target.closest&&e.target.closest('button'))beep(520,.05,'sine',0,780,.04)},true);
+
 /* ---------- owner panel. firestore.rules is what really keeps everyone else out ---------- */
 let coopOpen=false,featured='',theirs=null,ownerTab='switches',askOnce=null;
 const ownerSay=t=>$('ownerMsg').textContent=t;
