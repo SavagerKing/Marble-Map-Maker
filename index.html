@@ -59,6 +59,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
   <button id="scratch" hidden>Scratch</button>
   <button id="keep" hidden>Continue my map</button>
   <button id="back" hidden>← Back</button>
+  <div id="announce" hidden></div>
+  <button id="ownerBtn" hidden>👑 Owner panel</button>
+  <button id="shareBtn">📤 Share</button>
   <button id="adminBtn">🛡️ Dashboard</button>
   <div id="roleTag" hidden></div>
   <div id="ver">V1.0.5 BETA</div>
@@ -101,7 +104,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
 #net .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:8px;padding:8px;margin-bottom:6px}
 #net .row span{flex:1;min-width:150px;overflow-wrap:anywhere}
 #net .row small{display:block;color:#9aa3b5}
-body.racing #top>*:not(#homeBtn):not(#viewBtn){display:none!important}
+body.racing #top>*:not(#homeBtn):not(#viewBtn):not(#muteBtn){display:none!important}
 #net input[type=checkbox]{min-width:0}
 #net .map-card{background:#222633;border:1px solid #383d4b;border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
 #net .map-title{font-size:16px;font-weight:600;color:#e8eaf0}
@@ -143,7 +146,7 @@ body.racing #top>*:not(#homeBtn):not(#viewBtn){display:none!important}
 #picks button.mine{border-color:#fff;box-shadow:0 0 0 2px #22c58b}
 body.cracing #picks,body.coop #undo,body.coop #redo,body.coop #speed{display:none!important}
 body.guest #demo,body.guest #clear,body.guest #codeBtn,body.guest label:has(#bg),body.guest #slots button.load{display:none!important}
-body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn),body.cracing #pieces,body.cracing #props{display:none!important}
+body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn):not(#muteBtn),body.cracing #pieces,body.cracing #props{display:none!important}
 </style>
 <div id="coop" hidden>
   <b>👥 Co-op</b>
@@ -207,6 +210,8 @@ body.cracing #top>*:not(#homeBtn):not(#play):not(#fit):not(#viewBtn),body.cracin
 <div id="top">
   <button id="homeBtn">⌂ Home</button>
   <button id="play">▶ Play</button>
+  <button id="muteBtn" title="Sound on or off" aria-label="Sound on or off">🔊</button>
+  <button id="saveTheirs" hidden></button>
   <button id="viewBtn" hidden title="Stick the camera to one marble">👁 View</button>
   <button id="speed" hidden title="Early access feature">⏩ Speed 1×</button>
   <span id="badge" hidden></span>
@@ -324,8 +329,37 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #net .map-actions button,#slots .pair button{flex:1}
 #slots .pair button.delSlot{flex:none;color:#ff8f8f;padding:7px 9px}
 #slots{width:min(600px,96%)}
+#net #netList .map-card.star{border-color:#ffd400;box-shadow:0 0 18px #ffd40066}
 #slots #rows .row span{flex:none}
 </style>
+<style>
+#announce{position:fixed;top:44px;left:50%;transform:translateX(-50%);max-width:92vw;background:#ffd400;color:#221a00;font-weight:800;border-radius:20px;padding:6px 16px;z-index:2}
+#home #announce[hidden]{display:none}
+#home #ownerBtn{position:fixed;right:14px;top:10px;background:linear-gradient(#ffd85a,#f0a800);border-color:#ffe9a0;color:#2a1c00}
+#home #shareBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:10px}
+#home #ownerBtn[hidden]{display:none}
+#owner{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,96vw);height:min(640px,92vh);z-index:11;background:linear-gradient(160deg,#2a2410,#141726);border:1px solid #ffd400;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 24px 60px #000c}
+#owner[hidden]{display:none}
+#ownerTabs{display:flex;gap:6px;flex-wrap:wrap}
+#ownerList{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+#owner .orow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#222633;border-radius:12px;padding:9px;flex:none}
+#owner .orow span{flex:1;min-width:140px;overflow-wrap:anywhere;font-weight:700}
+#owner .orow small{display:block;color:#9aa3b5;font-weight:400}
+#owner .orow canvas.shot{width:96px}
+#owner input{flex:1 1 100%;background:#0c0d11;border:1px solid #383d4b;border-radius:8px;padding:7px}
+#winner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;font-size:clamp(28px,7vw,60px);font-weight:900;text-shadow:0 3px 0 #000,0 0 30px #000;white-space:nowrap}
+#winner[hidden]{display:none}
+.confetti{position:fixed;top:-12px;width:8px;height:12px;z-index:13;pointer-events:none;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
+</style>
+<div id="owner" hidden role="dialog" aria-label="Owner panel">
+  <b>👑 Owner panel</b>
+  <div id="ownerTabs"><button data-tab="switches">⚙️ Game</button><button data-tab="maps">🗺️ Maps</button><button data-tab="players">👤 Players</button><button data-tab="rooms">👥 Co-op rooms</button></div>
+  <div id="ownerMsg" role="status"></div>
+  <div id="ownerList"></div>
+  <button id="ownerClose">Close</button>
+</div>
+<div id="winner" hidden></div>
 <div id="pickMenu" hidden></div>
 <script src="firebase-config.js"></script>
 <script>
@@ -466,7 +500,7 @@ function make(type,x,y,extra={}){const d=TYPES[type],o={type,x,y,w:d.w,h:d.h,rot
   if(d.color)o.color=d.color;
   for(const k of ['shape','size','laps','delay','arc','gap','speed','arms','cols','rows','count','rate','offset','drop','power'])if(k in d)o[k]=d[k];if('speed'in d)o.dir=1;Object.assign(o,extra);if(type==='line')o.h=o.thick;return o} // a wall is only as tall as it is thick
 const clone=v=>JSON.parse(JSON.stringify(v));
-function persist(){if(room&&!room.host)return; // a guest's own map stays as it was
+function persist(){if(theirs||(room&&!room.host))return; // a guest's own map stays as it was
   try{localStorage.setItem(KEY,JSON.stringify(map))}catch(e){}}
 let last='';
 function commit(){const s=JSON.stringify(map);if(s===last)return;if(last)hist.push(last);if(hist.length>80)hist.shift();last=s;future=[];persist()}
@@ -906,7 +940,7 @@ function loop(t){
   const dt=Math.min(.033,(t-prevT)/1000||0);prevT=t;
   if(room&&room.stash)raceFrame(dt);
   else if(playing){soloTime+=dt*raceSpeed;for(;soloTime>=DT;soloTime-=DT)step(DT)} else advance(dt);
-  followCamera();draw();if(!$('home').hidden){runDemo(dt);drawHome()}
+  followCamera();funFrame();draw();if(!$('home').hidden){runDemo(dt);drawHome()}
   requestAnimationFrame(loop);
 }
 
@@ -1226,6 +1260,7 @@ $('starter').onclick=()=>{$('home').hidden=true;replaceMap(demoMap())};
 $('factory').onclick=()=>{$('home').hidden=true;replaceMap(factoryMap())};
 $('scratch').onclick=()=>{$('home').hidden=true;replaceMap({bg:'#000000',items:[]})};
 const goHome=()=>{
+  if(theirs)closeTheirs();
   if(room){leaveRoom();$('play').disabled=false;}
   if(raceOnly){exitRaceOnly();}
   else if(playing)stopRace();
@@ -1261,14 +1296,14 @@ function applyEarly(){
 }
 function setRole(next){
   role=next;$('badge').textContent=$('roleTag').textContent=BADGE[role];$('badge').hidden=$('roleTag').hidden=role==='normal';
-  applyEarly();showPanel();updateOnline();askForName();showCoopBtn();
+  applyEarly();showPanel();updateOnline();askForName();showCoopBtn();ownerShow();
 }
 // names are stored as profiles/<email>; firestore.rules lets each person write only their own
-let myName=null,nameLoaded=false,names={};
+let myName=null,nameLoaded=false,names={},wantName=false;
 function askForName(){
-  const need=!!account&&nameLoaded&&!myName&&role!=='normal';
+  const need=!!account&&nameLoaded&&!myName&&(role!=='normal'||wantName);
   $('mustName').hidden=!need;
-  if(need)$('mustRole').textContent=BADGE[role]+' accounts need a name.';
+  if(need)$('mustRole').textContent=role==='normal'?'Pick a name to play co-op.':BADGE[role]+' accounts need a name.';
 }
 const nameKey=n=>n.toLowerCase().replace(/ +/g,'');
 async function takenByOther(name){
@@ -1304,7 +1339,7 @@ async function loadName(user){
     }
     nameLoaded=true;
   }catch(e){if(account===user)say('Could not load your name. Check your Firebase rules.')}
-  askForName();showPanel();
+  askForName();showPanel();ownerShow();
 }
 // show "Already used" while typing
 function watchName(inputId,noteId){
@@ -1347,6 +1382,7 @@ async function change(action,done){
 const clean_role=d=>d&&(d.role==='admin'||d.role==='tester')?d.role:'normal';
 // runs on every sign-in and sign-out
 async function signedIn(user){
+  wantName=false;
   unsubscribe.forEach(f=>f());unsubscribe=[];people=[];showPeople();account=user;myName=null;nameLoaded=false;setRole('normal');say('');
   if(!user)return;
   loadName(user);
@@ -1372,6 +1408,7 @@ const ready=(async()=>{
     const app=A.initializeApp(window.FIREBASE_CONFIG);
     fb={...F,...U,db:F.getFirestore(app),auth:U.getAuth(app)};
     fb.onAuthStateChanged(fb.auth,signedIn);
+    listenSettings();
     fb.onSnapshot(fb.doc(fb.db,'settings','online'),d=>{onlineOpen=!!(d.exists()&&d.data().open===true);updateOnline()},()=>{onlineOpen=false;updateOnline()});
   }catch(e){fb=null}
 })();
@@ -1429,7 +1466,10 @@ async function loadList(){
     const q=await fb.getDocs(fb.query(fb.collection(fb.db,'maps'),fb.orderBy('at','desc'),fb.limit(30)));
     if(run!==listRun)return;
     netSay(q.docs.length?'':'No maps yet. Upload the first one!');
-    for(const d of q.docs)box.append(mapRow(d.id,d.data()));
+    let docs=q.docs;const star=featured&&await fb.getDoc(fb.doc(fb.db,'maps',featured)).catch(()=>null);
+    if(run!==listRun)return;
+    if(star&&star.exists())docs=[{id:featured,data:()=>star.data()},...docs.filter(d=>d.id!==featured)];
+    for(const d of docs){const row=mapRow(d.id,d.data());if(d.id===featured){row.classList.add('star');row.querySelector('.map-title').textContent='⭐ '+row.querySelector('.map-title').textContent}box.append(row)}
   }catch(e){if(run===listRun){delete box.dataset.who;netSay('Could not load maps. Check your Firebase rules.')}}
 }
 const BAD_WORDS=['fuck','shit','asshole','bitch','cunt','nigger','nigga','faggot','retard','whore','slut','dick','pussy','cock','bastard'];
@@ -1623,7 +1663,7 @@ const editMap=()=>room.stash||map; // during a race, `map` is the frozen copy be
 const roomDoc=(...p)=>fb.doc(fb.db,'rooms',room.code,...p), roomList=n=>fb.collection(fb.db,'rooms',room.code,n);
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 // the host, plus anyone the host made co-owner
-const boss=()=>!!room&&(room.host||room.co.includes(account.uid));
+const boss=()=>!!room&&(room.host||role==='owner'||room.co.includes(account.uid));
 const roomData=change=>({host:room.hostUid,bg:room.bg,race:room.race||0,co:room.co,...change});
 function toggleCo(uid){
   const co=room.co.includes(uid)?room.co.filter(u=>u!==uid):[...room.co,uid];
@@ -1633,13 +1673,15 @@ function applyPowers(){
   document.body.classList.toggle('guest',!boss());
   if(!room.stash)$('play').disabled=!boss();else{$('play').disabled=!boss();$('play').textContent=boss()?'■ Stop':'Race on'}
 }
-function showCoopBtn(){$('coopBtn').hidden=role==='normal'||!account||!$('starter').hidden;if(role==='normal'){$('coop').hidden=true;if(room)leaveRoom(true)}}
-$('coopBtn').onclick=()=>{$('admin').hidden=$('net').hidden=true;$('coop').hidden=false;coopSay('')};
+const canCoop=()=>role!=='normal'||coopOpen;
+function showCoopBtn(){$('coopBtn').hidden=!canCoop()||!$('starter').hidden;ownerShow();if(!canCoop()){$('coop').hidden=true;if(room)leaveRoom(true)}}
+$('coopBtn').onclick=()=>{if(!account){$('net').hidden=true;openAdmin();return}$('admin').hidden=$('net').hidden=true;$('coop').hidden=false;coopSay('')};
 $('coopClose').onclick=()=>$('coop').hidden=true;
 let entering=false;
 async function enterRoom(make){
-  if(entering||!account||role==='normal')return;
-  if(!myName){coopSay('Pick your name first.');askForName();return}
+  if(theirs)closeTheirs();
+  if(entering||!account||!canCoop())return;
+  if(!myName){coopSay('Pick your name first.');wantName=true;askForName();return}
   const typed=$('coopCode').value.trim().toUpperCase();
   if(!make&&!/^[A-Z2-9]{6}$/.test(typed)){coopSay('A room code is 6 letters and numbers.');return}
   entering=true;coopSay(make?'Making your room…':'Joining…');
@@ -1723,7 +1765,9 @@ function listen(){
     fb.onSnapshot(roomList('pieces'),q=>receive(q.docs),lost),
     fb.onSnapshot(roomList('members'),q=>{if(!room)return;room.members=q.docs.map(d=>({uid:d.id,...d.data()}));showMembers();if(room.stash)board()},lost),
     fb.onSnapshot(roomDoc(),d=>{
-      if(!room||!d.exists())return;const v=d.data();room.race=v.race||0;
+      if(!room)return;
+      if(!d.exists()){if(room.saw){leaveRoom(true);$('home').hidden=false;$('coop').hidden=false;coopSay('That room was closed.')}return}
+      room.saw=true;const v=d.data();room.race=v.race||0;
       const had=boss();room.co=v.co||[];if(had!==boss()){applyPowers();props()}
       showMembers();
       if(v.bg!==room.bg){room.bg=v.bg;editMap().bg=v.bg;$('bg').value=v.bg}
@@ -1757,7 +1801,7 @@ function showMembers(){
   for(const m of people){
     const s=document.createElement('span'),dot=document.createElement('i'),co=room.co.includes(m.uid);
     dot.style.background=MARBLES[m.pick]||'transparent';s.append(dot,String(m.name)+(m.uid===room.hostUid?' 👑':co?' ⭐':''));
-    if(room.host&&m.uid!==room.hostUid){const b=document.createElement('button');b.className='coBtn';b.textContent=co?'Remove co-owner':'Make co-owner';b.onclick=()=>toggleCo(m.uid);s.append(b)}
+    if((room.host||role==='owner')&&m.uid!==room.hostUid){const b=document.createElement('button');b.className='coBtn';b.textContent=co?'Remove co-owner':'Make co-owner';b.onclick=()=>toggleCo(m.uid);s.append(b)}
     list.append(s);
   }
   const hosted=people.some(m=>m.uid===room.hostUid);
@@ -1830,6 +1874,141 @@ function follow(){
   if(!jumped)marbles.forEach((m,i)=>{const dx=before[i][0]-m.x,dy=before[i][1]-m.y;if(Math.hypot(dx,dy)<120){m.ox=dx;m.oy=dy}});
   board();
 }
+
+/* ---------- the fun stuff: winner confetti, sounds, share ---------- */
+const COLORNAMES=['Red','Orange','Yellow','Green','Cyan','Blue','Purple','Pink','White','Grey','Brown','Olive'];
+let muted=false,audio=null,heard=0,popped=0,lastBeep=0,bits=[];
+try{muted=localStorage.getItem(KEY+'.mute')==='1'}catch(e){}
+function beep(freq,time,type='triangle',when=0){
+  if(muted||!audio)return;
+  const t=audio.currentTime+when,o=audio.createOscillator(),g=audio.createGain();
+  o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+time);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+time);
+}
+addEventListener('pointerdown',()=>{try{audio??=new AudioContext();audio.resume()}catch(e){}},true);
+function celebrate(color){
+  const name=COLORNAMES[MARBLES.indexOf(color)]||'A marble',who=room?picked(color).join(', '):'';
+  $('winner').textContent='🏆 '+(who?who+' wins!':name+' wins!');$('winner').style.color=color;$('winner').hidden=false;
+  clearTimeout(celebrate.timer);celebrate.timer=setTimeout(()=>$('winner').hidden=true,3000);
+  [523,659,784,1047].forEach((f,i)=>beep(f,.25,'triangle',i*.11));
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  for(let i=0;i<140;i++){const b=document.createElement('i');b.className='confetti';b.style.cssText=`left:${Math.random()*100}vw;background:${MARBLES[i%MARBLES.length]};animation-delay:${Math.random()*.5}s;animation-duration:${1.6+Math.random()*1.6}s`;document.body.append(b);setTimeout(()=>b.remove(),3800)}
+}
+function funFrame(){
+  if(!playing||!$('home').hidden){heard=order.length;popped=rings.length;if(!playing)$('winner').hidden=true;return}
+  if(order.length>heard){
+    if(heard===0)celebrate(order[0].c);
+    else if(performance.now()-lastBeep>90){beep(880,.08);lastBeep=performance.now()}
+  }
+  if(rings.length>popped)beep(120,.15,'square');
+  heard=order.length;popped=rings.length;
+}
+const muteText=()=>$('muteBtn').textContent=muted?'🔇':'🔊';
+$('muteBtn').onclick=()=>{muted=!muted;try{localStorage.setItem(KEY+'.mute',muted?'1':'0')}catch(e){}muteText()};muteText();
+$('shareBtn').onclick=async()=>{
+  const url=location.origin+location.pathname;
+  try{if(navigator.share){await navigator.share({title:'Marble Map Maker',text:'Build marble races and play with me!',url});return}
+    await navigator.clipboard.writeText(url);$('shareBtn').textContent='✅ Link copied';setTimeout(()=>$('shareBtn').textContent='📤 Share',2000)}
+  catch(e){}
+};
+/* ---------- owner panel. firestore.rules is what really keeps everyone else out ---------- */
+let coopOpen=false,featured='',theirs=null,ownerTab='switches',askOnce=null;
+const ownerSay=t=>$('ownerMsg').textContent=t;
+function listenSettings(){
+  fb.onSnapshot(fb.doc(fb.db,'settings','coop'),d=>{coopOpen=!!(d.exists()&&d.data().open===true);showCoopBtn();askForName()},()=>{});
+  fb.onSnapshot(fb.doc(fb.db,'settings','announce'),d=>{const t=d.exists()?String(d.data().text||''):'';$('announce').textContent=t?'📣 '+t:'';$('announce').hidden=!t},()=>{});
+  fb.onSnapshot(fb.doc(fb.db,'settings','featured'),d=>{featured=d.exists()?String(d.data().id||''):''},()=>{});
+}
+function ownerShow(){
+  $('ownerBtn').hidden=role!=='owner'||!$('starter').hidden;
+  if(role!=='owner'){$('owner').hidden=true;if(theirs)closeTheirs()}
+  $('adminBtn').textContent=!account?'👤 Sign in':role==='normal'?'👤 Account':'🛡️ Dashboard';
+}
+// a button that has to be pressed twice
+function ownerButton(text,run,sure){
+  const b=document.createElement('button');b.textContent=text;
+  b.onclick=async()=>{
+    if(sure&&askOnce!==b){askOnce=b;b.textContent='Sure? '+text;return}
+    askOnce=null;b.disabled=true;
+    try{await run()}catch(e){ownerSay('That did not work. Publish the newest firestore.rules.')}
+    b.disabled=false;b.textContent=text;
+  };return b;
+}
+function ownerRow(title,small,...buttons){
+  const row=document.createElement('div'),info=document.createElement('span'),s=document.createElement('small');row.className='orow';
+  info.textContent=title;s.textContent=small;info.append(s);row.append(info,...buttons);$('ownerList').append(row);return row;
+}
+function ownerInput(value,max,label){const i=document.createElement('input');i.value=value;i.maxLength=max;i.placeholder=label;i.setAttribute('aria-label',label);return i}
+const readAll=async name=>(await fb.getDocs(fb.collection(fb.db,name))).docs;
+const flip=(name,open)=>fb.setDoc(fb.doc(fb.db,'settings',name),{open});
+let tabRun=0;
+async function openTab(tab){
+  ownerTab=tab;const run=++tabRun,list=$('ownerList');list.textContent='';ownerSay('Loading…');
+  for(const b of $('ownerTabs').children)b.classList.toggle('on',b.dataset.tab===tab);
+  try{
+    if(tab==='switches'){
+      ownerRow('Online maps',onlineOpen?'Open to everyone':'Only you, admins and testers',ownerButton(onlineOpen?'Close':'Open to everyone',async()=>{await flip('online',!onlineOpen);onlineOpen=!onlineOpen;openTab(tab)}));
+      ownerRow('Co-op',coopOpen?'Open to everyone':'Only you, admins and testers',ownerButton(coopOpen?'Close':'Open to everyone',async()=>{await flip('coop',!coopOpen);coopOpen=!coopOpen;openTab(tab)}));
+      const text=ownerInput($('announce').textContent.replace('📣 ',''),120,'Message everyone sees on the home screen');
+      ownerRow('Announcement','Leave it empty to remove it',ownerButton('Post',async()=>{await fb.setDoc(fb.doc(fb.db,'settings','announce'),{text:text.value.trim()});ownerSay('Posted.')})).append(text);
+      const [maps,people,roles]=await Promise.all([readAll('maps'),readAll('profiles'),readAll('roles')]);if(run!==tabRun)return;
+      ownerRow('Your game',maps.length+' online maps · '+people.length+' named players · '+roles.length+' staff and testers');
+    }else if(tab==='maps'){
+      const maps=(await readAll('maps')).sort((a,b)=>millis(b.data().at)-millis(a.data().at));if(run!==tabRun)return;
+      for(const d of maps){const m=d.data(),name=ownerInput(String(m.title),40,'Map name'),star=featured===d.id;
+        const row=ownerRow((star?'⭐ ':'')+m.title,'by '+m.by+' · '+m.pieces+' pieces',
+          ownerButton(star?'Unfeature':'⭐ Feature',async()=>{featured=star?'':d.id;await fb.setDoc(fb.doc(fb.db,'settings','featured'),{id:featured});openTab(tab)}),
+          ownerButton('✏️ Edit',async()=>openTheirs(d.id,m)),
+          ownerButton('Rename',async()=>{const title=name.value.trim();if(!title)return;await fb.setDoc(fb.doc(fb.db,'maps',d.id),{...m,title});openTab(tab)}),
+          ownerButton('Delete',async()=>{await fb.deleteDoc(fb.doc(fb.db,'maps',d.id));openTab(tab)},true));
+        row.prepend(mapThumb(safeMap(m.map)));row.append(name)}
+    }else if(tab==='players'){
+      const people=await readAll('profiles');if(run!==tabRun)return;
+      for(const d of people){const old=String(d.data().name),name=ownerInput(old,16,'New name');
+        ownerRow(old,d.id,
+          ownerButton('Rename',async()=>renamePlayer(d.id,old,name.value)),
+          ownerButton('Make tester',async()=>{await fb.setDoc(fb.doc(fb.db,'roles',d.id),{role:'tester'});ownerSay(old+' is now a tester.')}),
+          ownerButton('Make admin',async()=>{await fb.setDoc(fb.doc(fb.db,'roles',d.id),{role:'admin'});ownerSay(old+' is now an admin.')},true)).append(name)}
+    }else{
+      const rooms=await readAll('rooms');if(run!==tabRun)return;
+      for(const d of rooms){const v=d.data();
+        ownerRow('Room '+d.id,(v.race?'Racing now':'Building')+' · '+((v.co||[]).length)+' co-owner(s)',
+          ownerButton('Join',async()=>{$('owner').hidden=true;if(room)leaveRoom();$('coopCode').value=d.id;$('coop').hidden=false;await enterRoom(false)}),
+          ownerButton('Close room',async()=>{await fb.deleteDoc(fb.doc(fb.db,'rooms',d.id));openTab(tab)},true))}
+    }
+    ownerSay($('ownerList').children.length?'':'Nothing here yet.');
+  }catch(e){if(run===tabRun)ownerSay('Could not load. Publish the newest firestore.rules.')}
+}
+const safeMap=text=>{try{return clean(JSON.parse(text))}catch(e){return{bg:'#000000',items:[]}}};
+async function renamePlayer(email,old,typed){
+  const r=moderateName(typed);if(!r.ok){ownerSay(r.msg);return}
+  const oldRef=fb.doc(fb.db,'usernames',nameKey(old)),ref=fb.doc(fb.db,'usernames',nameKey(r.name));
+  const [had,taken]=[await fb.getDoc(oldRef),await fb.getDoc(ref)];
+  if(!had.exists()){ownerSay('They need to sign in once before you can rename them.');return}
+  const uid=had.data().uid;if(taken.exists()&&taken.data().uid!==uid){ownerSay('Already used');return}
+  const batch=fb.writeBatch(fb.db);batch.set(fb.doc(fb.db,'profiles',email),{name:r.name});
+  if(!taken.exists())batch.set(ref,{uid});
+  if(nameKey(old)!==nameKey(r.name))batch.delete(oldRef);
+  await batch.commit();await openTab('players');ownerSay('Renamed to '+r.name+'.');
+}
+// open someone else's online map, change it, and save it back over theirs
+function openTheirs(id,m){
+  if(room)leaveRoom();if(playing&&!raceOnly)stopRace();
+  const own=theirs?theirs.own:map;theirs={id,m,own};
+  map=safeMap(m.map);sel=null;group=[];hist=[];future=[];last=JSON.stringify(map);$('bg').value=map.bg;
+  $('owner').hidden=true;$('home').hidden=true;$('saveTheirs').hidden=false;$('saveTheirs').textContent='💾 Save over '+m.by+'’s map';props();fit();
+}
+function closeTheirs(){
+  map=theirs.own;theirs=null;sel=null;group=[];hist=[];future=[];last=JSON.stringify(map);$('bg').value=map.bg;$('saveTheirs').hidden=true;persist();props();
+}
+$('saveTheirs').onclick=async()=>{
+  if(!theirs)return;const data=JSON.stringify(map);
+  try{await fb.setDoc(fb.doc(fb.db,'maps',theirs.id),{...theirs.m,map:data,pieces:map.items.length});theirs.m={...theirs.m,map:data,pieces:map.items.length};$('saveTheirs').textContent='✅ Saved'}
+  catch(e){alert('Could not save. Publish the newest firestore.rules.')}
+};
+$('ownerBtn').onclick=()=>{$('admin').hidden=$('net').hidden=$('coop').hidden=true;$('owner').hidden=false;openTab(ownerTab)};
+$('ownerClose').onclick=()=>$('owner').hidden=true;
+for(const b of $('ownerTabs').children)b.onclick=()=>openTab(b.dataset.tab);
 
 let saved=null;try{const s=localStorage.getItem(KEY);if(s)saved=clean(JSON.parse(s))}catch(e){}
 map=saved||demoMap();$('bg').value=map.bg;commit();props();
