@@ -339,7 +339,9 @@ canvas.shot{position:static;display:block;width:100%;height:auto;aspect-ratio:3/
 #slots #rows .row span{flex:none}
 </style>
 <style>
-#announce{position:fixed;top:44px;left:50%;transform:translateX(-50%);max-width:92vw;background:#ffd400;color:#221a00;font-weight:800;border-radius:20px;padding:6px 16px;z-index:2}
+#announce{position:fixed;top:44px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;max-height:max(52px,calc(24vh - 52px));overflow-y:auto;display:flex;flex-direction:column;gap:6px;z-index:2}
+#announce>div{flex:none;background:#ffd400;color:#221a00;font-weight:800;border-radius:14px;padding:5px 16px;overflow-wrap:anywhere}
+#announce small{display:block;font-size:11px;opacity:.7}
 #home #announce[hidden]{display:none}
 #home #ownerBtn{position:fixed;right:14px;top:10px;background:linear-gradient(#ffd85a,#f0a800);border-color:#ffe9a0;color:#2a1c00}
 #home #shareBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:10px}
@@ -2208,9 +2210,18 @@ var gameCfg={hidden:[],pick:true,music:true}; // what the owner has switched on 
 const staff=()=>role==='owner'||role==='admin';
 let coopOpen=false,featured='',theirs=null,ownerTab='switches',askOnce=null;
 const ownerSay=t=>$('ownerMsg').textContent=t;
+let news=[];
+const whoPosted=n=>(n.badge==='owner'?'👑 Owner':'🛡️ Admin')+' · '+String(n.by);
 function listenSettings(){
   fb.onSnapshot(fb.doc(fb.db,'settings','coop'),d=>{coopOpen=!!(d.exists()&&d.data().open===true);showCoopBtn();askForName()},()=>{});
-  fb.onSnapshot(fb.doc(fb.db,'settings','announce'),d=>{const t=d.exists()?String(d.data().text||''):'';$('announce').textContent=t?'📣 '+t:'';$('announce').hidden=!t},()=>{});
+  // announcements stack up, newest first, each signed with who posted it
+  fb.onSnapshot(fb.query(fb.collection(fb.db,'announcements'),fb.orderBy('at','desc'),fb.limit(20)),q=>{
+    news=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>millis(b.at)-millis(a.at));
+    const box=$('announce');box.textContent='';box.hidden=!news.length;
+    for(const n of news){const card=document.createElement('div'),who=document.createElement('small'),text=document.createElement('span');
+      who.textContent=whoPosted(n);text.textContent='📣 '+String(n.text);card.append(who,text);box.append(card)}
+    if(!$('owner').hidden&&ownerTab==='switches')openTab('switches');
+  },()=>{});
   fb.onSnapshot(fb.doc(fb.db,'settings','game'),d=>{const v=d.exists()?d.data():{};
     gameCfg={hidden:Array.isArray(v.hidden)?v.hidden:[],pick:v.pick!==false,music:v.music!==false};
     $('musicBtn').hidden=!gameCfg.music;toolsChanged();if(!gameCfg.music){music=false;$('musicBtn').textContent='🎵 Music off'}},()=>{});
@@ -2253,8 +2264,13 @@ async function openTab(tab){
       const boss_=role==='owner';
       if(boss_)ownerRow('Online maps',onlineOpen?'Open to everyone':'Only you, admins and testers',ownerButton(onlineOpen?'Close':'Open to everyone',async()=>{await flip('online',!onlineOpen);onlineOpen=!onlineOpen;openTab(tab)}));
       if(boss_)ownerRow('Co-op',coopOpen?'Open to everyone':'Only you, admins and testers',ownerButton(coopOpen?'Close':'Open to everyone',async()=>{await flip('coop',!coopOpen);coopOpen=!coopOpen;openTab(tab)}));
-      const text=ownerInput($('announce').textContent.replace('📣 ',''),120,'Message everyone sees on the home screen');
-      ownerRow('Announcement','Leave it empty to remove it',ownerButton('Post',async()=>{await fb.setDoc(fb.doc(fb.db,'settings','announce'),{text:text.value.trim()});ownerSay('Posted.')})).append(text);
+      const text=ownerInput('',120,'Message everyone sees on the home screen');
+      ownerRow('New announcement','Shows your name and rank',ownerButton('Post',async()=>{
+        const words=text.value.trim();if(!words)return;
+        if(!myName){ownerSay('Pick a username first.');return}
+        await fb.setDoc(fb.doc(fb.collection(fb.db,'announcements')),{text:words,by:myName,badge:role,uid:account.uid,at:fb.serverTimestamp()});
+        text.value='';ownerSay('Posted.')})).append(text);
+      for(const n of news)ownerRow(String(n.text),whoPosted(n),...(role==='owner'||n.uid===account.uid?[ownerButton('Delete',async()=>{await fb.deleteDoc(fb.doc(fb.db,'announcements',n.id));await openTab('switches')},true)]:[]));
       const [maps,people,roles]=await Promise.all([readAll('maps'),boss_?readAll('profiles'):[],boss_?readAll('roles'):[]]);if(run!==tabRun)return;
       ownerRow(boss_?'Your game':'The game',maps.length+' online maps'+(boss_?' · '+people.length+' named players · '+roles.length+' staff and testers':''));
     }else if(tab==='new'){
